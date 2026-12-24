@@ -5,12 +5,13 @@ from .sensors import Registry
 from threading import Lock
 import time
 
+from prometheus_client import CollectorRegistry
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
 
 class Snapshot:
     def __init__(self, cfg, metrics=None):
-        self.metrics = metrics
+        self.metrics = metrics if metrics is not None else CollectorRegistry()
         self.registry = Registry(cfg.get("custom_sensors"))
         self.conflicts = 0
         self.groups = {}

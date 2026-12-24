@@ -40,7 +40,7 @@ class Config(TypedDict):
     collective: bool
     manager: str | None
     labels: list[str]
-    polling: dict[str, int]
+    polling: dict
     sensors: SensorSettings
     health: HealthSettings
     groups: list[Group]
@@ -148,9 +148,30 @@ def resolve(data) -> Config:
                    request_timeout_seconds=20, metadata_interval_seconds=300,
                    ownership_interval_seconds=60, idle_timeout_seconds=300)
     overrides = data.get("polling", {})
-    fields(overrides, polling, "polling")
-    for key, value in overrides.items():
-        polling[key] = positive(value, f"polling.{key}", overrides, key)
+    extra = {"scheduling", "distribution", "max_requests_per_second",
+             "startup_spread_seconds", "methods"}
+    fields(overrides, set(polling) | extra, "polling")
+    for key in polling.keys() & overrides.keys():
+        polling[key] = positive(overrides[key], f"polling.{key}", overrides, key)
+    for key in ("max_requests_per_second", "startup_spread_seconds"):
+        polling[key] = (positive(overrides[key], f"polling.{key}", overrides, key)
+                        if key in overrides else None)
+    mode = overrides.get("scheduling", "distributed" if version == 2 else "cycle")
+    check(mode in ("distributed", "cycle"), "Expected distributed or cycle scheduling")
+    polling["scheduling"] = mode
+    order = overrides.get("distribution", "hash" if mode == "distributed" else "sorted")
+    check(order in ("hash", "sorted", "rack"), "Expected hash, sorted or rack distribution")
+    check(order != "rack" or "rack" in result["labels"], "Rack distribution needs the rack label")
+    polling["distribution"] = order
+    methods = overrides.get("methods", {})
+    fields(methods, ("ipmi", "redfish", "other"), "polling.methods")
+    polling["methods"] = {}
+    for method, options in methods.items():
+        path = f"polling.methods.{method}"
+        fields(options, ("batch_size", "max_concurrent_requests"), path)
+        polling["methods"][method] = {
+            k: positive(v, f"{path}.{k}", options, k) for k, v in options.items()
+        }
     result["polling"] = polling
 
     for section, default_interval, option, default_value in (

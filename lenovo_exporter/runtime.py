@@ -5,6 +5,8 @@ import logging
 import time
 
 from .snapshot import Snapshot
+from .scheduler import Dispatcher, method_of, options, ordered
+from .admission import method_context
 from .transport import Pool
 from .discovery import Discovery
 
@@ -17,6 +19,7 @@ class Exporter:
         self.pool = pool or Pool(cfg["polling"])
         self.snapshot = Snapshot(cfg, getattr(self.pool, "metrics", None))
         self.discovery = Discovery(cfg, self.pool)
+        self.dispatcher = Dispatcher(self) if cfg["polling"]["scheduling"] == "distributed" else None
         self.legacy = cfg["version"] == 1
         self.unsupported = set()
 
@@ -26,16 +29,21 @@ class Exporter:
         except Exception:
             if self.cfg["collective"]:
                 self.snapshot.membership({}, {"identity": False})
+                if self.dispatcher:
+                    self.dispatcher.changed.set()
             raise
         if ownership_only:
             self.unsupported = {(node, path) for node, path in self.unsupported
                                 if node in nodes and nodes[node] == self.snapshot.nodes.get(node)}
         else:
             self.unsupported = set()
+        changed = nodes != self.snapshot.nodes
         self.snapshot.membership(nodes, self.discovery.status)
+        if changed and self.dispatcher:
+            self.dispatcher.changed.set()
 
     async def hardware(self, targets, path, accept):
-        target = self.discovery.target(",".join(targets))
+        target = self.discovery.target(",".join(sorted(targets)))
         return await self.pool.request(target, path, accept)
 
     async def reap(self):
@@ -150,11 +158,11 @@ class Exporter:
         for node, member in self.snapshot.nodes.items():
             policies = [member["health"]] if kind == "health" else member["sensors"].values()
             if any(p and (due is None or p.interval in due) for p in policies):
-                grouped[member["method"] if kind == "sensors" else "health"][node] = member
-        size = self.cfg["polling"]["batch_size"]
+                grouped[method_of(member)][node] = member
         batches = []
-        for group in grouped.values():
-            names = sorted(group)
+        for method, group in grouped.items():
+            size, _ = options(self.cfg, method)
+            names = ordered(group, self.cfg)
             for offset in range(0, len(names), size):
                 batches.append({n: group[n] for n in names[offset:offset+size]})
 
@@ -167,10 +175,14 @@ class Exporter:
                     return
                 current = {n: m for n, m in batch.items() if self.snapshot.nodes.get(n) is m}
                 if current:
-                    if kind == "health":
-                        await self.health(current)
-                    else:
-                        await self.sensors(current, due)
+                    token = method_context.set(method_of(next(iter(current.values()))))
+                    try:
+                        if kind == "health":
+                            await self.health(current)
+                        else:
+                            await self.sensors(current, due)
+                    finally:
+                        method_context.reset(token)
 
         workers = min(len(batches), self.cfg["polling"]["max_concurrent_requests"])
         tasks = [asyncio.create_task(worker()) for _ in range(workers)]
@@ -208,7 +220,9 @@ class Exporter:
         tasks = []
         try:
             await self.refresh()
-            for kind in ("health", "sensors"):
+            if self.dispatcher:
+                tasks.append(asyncio.create_task(self.dispatcher.run()))
+            for kind in (() if self.dispatcher else ("health", "sensors")):
                 field = "health_interval_seconds" if kind == "health" else "interval_seconds"
                 intervals = {g[field] for g in self.cfg["groups"] if g[kind]}
                 if intervals:

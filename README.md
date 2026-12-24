@@ -34,4 +34,4 @@ The [OpenTelemetry example](otel-collector.yaml) uses local scraping and debug o
 Run `python -m unittest` and `python -m unittest discover -s design` from this directory.
 Live testing on Confluent 4.0.4-1 covered six nodes, default health, health opt-out,
 mixed sensor collection and legacy output. Server-side exclusion of unassigned nodes was verified live. Collective reassignment and timeouts
-were simulated. Multi-manager failover and fleet-scale scheduling remain unverified.
+were simulated. See the [synthetic scheduler comparison through 50,000 nodes](design/benchmarks/README.md). Multi-manager failover and live fleet capacity remain unverified.

@@ -8,6 +8,7 @@ import time
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 from .config import valid_manager
+from .admission import Admission, method_context
 
 
 def local_manager():
@@ -37,7 +38,7 @@ class Pool:
         self.factory = factory
         self.timeout = settings["request_timeout_seconds"]
         self.idle_timeout = settings.get("idle_timeout_seconds", 300)
-        self.slots = asyncio.Semaphore(settings["max_concurrent_requests"])
+        self.slots = Admission(settings)
         self.idle = []
         self.metrics = CollectorRegistry()
 
@@ -75,8 +76,9 @@ class Pool:
         self.available.set(0)
 
     async def request(self, target, path, accept):
+        method = method_context.get()
         with self.waiting.track_inprogress(), self.queue_time.time():
-            await self.slots.acquire()
+            await self.slots.acquire(path == "health/hardware", method)
         try:
             with self.active.track_inprogress(), self.duration.time():
                 return await asyncio.wait_for(self._read(target, path, accept), self.timeout)
@@ -88,7 +90,7 @@ class Pool:
             logging.warning("%s failed (%s)", path, type(exc).__name__)
             return False
         finally:
-            self.slots.release()
+            await self.slots.release(method)
 
     async def _read(self, target, path, accept):
         self.expire()

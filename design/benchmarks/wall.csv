@@ -1,0 +1,3 @@
+nodes,scheduler,slots,seconds,latency_ms,rate_limit,peak,busy_seconds,health_starts,sensor_starts,health_done,sensors_done,peak_at
+1000,cycle,8,60,50.0,0,2000,2,1000,2000,1000,2000,0
+1000,distributed,8,60,50.0,0,96,60,1000,2000,1000,2000,7

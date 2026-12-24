@@ -1,8 +1,8 @@
 # Lenovo Confluent exporter v2 design
 
 Status — v2 alpha implemented in [lenovo_exporter](../lenovo_exporter). The original single-file script accepts only v1 YAML.
-The scheduler currently bounds simultaneous batches and starts the next batch when a worker is free.
-It does not yet distribute batches evenly across the interval. When collective mode is enabled, Confluent filters each range by manager and the exporter also checks ownership in metadata. Missing assignments are excluded.
+V2 spreads batches from startup and prioritizes hardware health. See the [scheduler comparison](benchmarks/README.md).
+When collective mode is enabled, Confluent filters each range by manager and the exporter also checks ownership in metadata. Missing assignments are excluded.
 
 ## Start with health
 
@@ -95,8 +95,8 @@ Read /noderange/<range>/health/hardware once per health cycle. Extract health.va
 | confluent_hardware_health{node,state} | One current sample per node with the original severity codes, ok 0, warning 1, critical or failed 2, unknown 3 |
 | confluent_collection_success{node,collector} | Last completed poll succeeded (1) or failed (0) |
 | confluent_collection_last_success_timestamp_seconds{node,collector} | Unix time of last successful retrieval, absent until first success |
-| confluent_collection_duration_seconds{collector} | Duration of last completed collection cycle |
-| confluent_collection_overruns_total{collector} | Scheduled cycles skipped while the previous cycle was active |
+| confluent_collection_duration_seconds{collector} | Duration of last completed distributed batch or cycle |
+| confluent_collection_overruns_total{collector} | Scheduled batch ticks or cycles skipped while the previous cycle was active |
 
 Use collector="health" or "sensors". Apply configured node labels consistently to node metrics. Retain the last known health during a failed poll for up to 180 seconds from its last successful retrieval. Then omit the stale hardware sample. Keep failure diagnostics visible. Disablement removes the collector's series. Alert on collection failures and freshness separately from hardware severity. A known critical node must not appear healthy after a timeout.
 
