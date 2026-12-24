@@ -37,6 +37,27 @@ The preview validates YAML and resolves defaults offline. It cannot verify live 
 | avg_cpu_temp | confluent_average_cpu_temperature_celsius | Celsius |
 | dc_energy_kWh | confluent_dc_energy_joules | Multiply kWh by 3,600,000 |
 
+## Polling intervals and reusable sensor profiles
+
+See [the mixed interval example](config.intervals.yaml). Check the effective group settings locally with
+`python -m lenovo_exporter --check-config -f design/config.intervals.yaml`. This expands profiles before node discovery. Actual overlaps are resolved against Confluent group membership at runtime.
+
+| Global key | Group override | Default |
+|---|---|---|
+| sensors.interval_seconds | interval_seconds | 30 |
+| sensors.max_age_seconds | max_age_seconds | 3 times the effective sensor interval |
+| sensors.strategy | strategy | auto |
+| health.enabled | health | true, subject to the global switch |
+| health.interval_seconds | health_interval_seconds | 60 |
+| health.max_age_seconds | health_max_age_seconds | 3 times the effective health interval |
+
+- Times are positive whole seconds. Each age must exceed its corresponding interval. An explicit global age applies to all groups unless overridden. Omit global ages for automatic scaling. If you set a 90 second global age and a 120 second local interval, set a longer local age too.
+- Define profiles as a mapping of names to sensor lists. A group combines its profiles and inline sensors, keeping one copy of each selector. YAML merge keys are rejected. Profiles and group overrides require version 2.
+- Each node and selector uses the shortest matching interval, together with that group's strategy and age. The first group wins ties. Health follows the shortest enabled health interval independently. A group opting out of health cannot disable another group's request.
+- For a member of both compute and priority in the example, total power runs every 15 seconds, temperatures every 30 seconds and health every 30 seconds. Default ages are 45, 90 and 90 seconds respectively.
+- Each collector uses monotonic deadlines. Selectors due together can share a request. A bulk response may contain extra readings, but only due selectors update their timestamps. Long requests can delay another deadline in the same collector. Missed repeats are coalesced. Hardware caches may outlive a short polling interval.
+- The success gauge stays at zero until failed selectors recover. The last success timestamp records a successful poll of the due set with no pending failures. It does not measure the age of every sensor.
+
 ## Runtime boundaries
 
 1. **Configuration and membership.** Load once at startup. Resolve group names through Confluent using bulk attributes/current reads. In collective mode, filter returned members by local collective.manager before scheduling. Keep only membership, method, ownership and requested custom.labels.* values. Refresh every 300 s. Remove departed nodes immediately on successful refresh. Retain the last membership on failure for at most two refresh intervals, then expire it and report failure.

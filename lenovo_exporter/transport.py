@@ -1,8 +1,22 @@
 """One in-flight request per local Confluent connection."""
 import asyncio
+from dataclasses import dataclass
 import logging
 from pathlib import Path
 import socket
+
+
+@dataclass(frozen=True)
+class Schedule:
+    interval: int
+    max_age: int
+    strategy: str = "auto"
+
+
+def assign(schedules, key, candidate):
+    # Earlier groups break ties. A faster group always wins for this key.
+    if key not in schedules or candidate.interval < schedules[key].interval:
+        schedules[key] = candidate
 
 
 def local_manager():
@@ -88,7 +102,12 @@ async def discover(cfg, pool):
             labels = tuple("" if v is None else str(v)
                            for v in (row.get("custom.labels." + key) for key in cfg["labels"]))
             member = members.setdefault(name, dict(method=row.get("hardwaremanagement.method"),
-                                                  labels=labels, sensors=set(), health=False))
-            member["sensors"].update(group["sensors"])
-            member["health"] |= group["health"]
+                                                  labels=labels, sensors={}, health=None))
+            policy = Schedule(group["interval_seconds"], group["max_age_seconds"], group["strategy"])
+            for key in group["sensors"]:
+                assign(member["sensors"], key, policy)
+            if group["health"]:
+                policy = Schedule(group["health_interval_seconds"], group["health_max_age_seconds"])
+                if not member["health"] or policy.interval < member["health"].interval:
+                    member["health"] = policy
     return members

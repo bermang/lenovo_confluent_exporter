@@ -17,7 +17,7 @@ Configuration -> discovery -> per-node selections
                                   |
                      +------------+-----------+
                      |                        |
-               Health every 60 s       Sensors every 30 s
+               Health (default 60 s)   Sensors (default 30 s)
                      |                        |
                  health.value           plan -> decode
                      |                        |
@@ -30,10 +30,10 @@ Configuration -> discovery -> per-node selections
 
 1. [Entry point](../lenovo_exporter/__main__.py) — main reads YAML, creates a private Prometheus registry, registers the snapshot, starts an HTTP thread and runs the async exporter. A scrape before the first successful poll can show only diagnostics.
 2. [Configuration](../lenovo_exporter/config.py) — resolve turns defaults and overrides into explicit settings. For a v2 group with only total_power, it adds health automatically. Legacy files use explicit health selections.
-3. [Discovery](../lenovo_exporter/transport.py) — discover reads attributes/current per group. Responses may arrive one attribute at a time. It merges the requested sensors for overlapping groups and retains labels and management method. Pool.request drains each connection before reuse and discards it after a timeout.
-4. [Scheduler](../lenovo_exporter/runtime.py) — run starts the clocks. cycle splits sensor work by management method and batch size. sensors combines nodes needing the same path into one request per batch.
+3. [Discovery](../lenovo_exporter/transport.py) — discover reads attributes/current per group. Responses may arrive one attribute at a time. It selects the shortest schedule per node and selector for overlapping groups and retains labels and management method. Pool.request drains each connection before reuse and discards it after a timeout.
+4. [Scheduler](../lenovo_exporter/runtime.py) — run starts the clocks. periodic tracks a deadline per interval. cycle splits due sensor work by management method and batch size. sensors combines nodes needing the same path into one request per batch.
 5. [Mapping](../lenovo_exporter/sensors.py) — plan keeps total_power on normalized/total_power. decode accepts watts, including zero. A missing value produces no sample. With v2 the resulting name is confluent_system_power_watts.
-6. [Snapshot](../lenovo_exporter/snapshot.py) — update replaces the completed path under a short lock. collect copies references under that lock, checks expiry and creates metric families outside the lock. A scrape reads the latest available data for each node, which may span polling cycles.
+6. [Snapshot](../lenovo_exporter/snapshot.py) — update replaces each completed selector under a short lock. collect copies references under that lock, checks expiry and creates metric families outside the lock. A scrape reads the latest available data for each node, which may span polling cycles.
 
 For a node called n1 and a valid reading of zero watts the result is:
 

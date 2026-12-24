@@ -43,6 +43,9 @@ SPECIAL = {"total_power": ("W", "system_power_watts"),
            "dc_energy": ("kWh", "dc_energy_joules")}
 
 
+SENSORS = frozenset(key for key, *_ in PATTERNS) | SPECIAL.keys()
+
+
 def plan(method, requested, strategy, legacy=False):
     paths = {}
     raw = requested - NORMAL.keys()

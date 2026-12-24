@@ -1,24 +1,78 @@
 """Validate configuration and resolve version-specific defaults."""
 
 import re
+from typing import TypedDict
 
 import yaml
 
-SENSORS = {
-    "total_power", "inlet_temp", "avg_cpu_temp", "dc_energy", "cpu_power",
-    "mem_power", "fan_power", "psu_power", "cpu_temp", "dimm_temp", "pcie_temp",
-    "exhaust_temp", "fan_speed", "airflow", "voltage", "utilization", "cpu_margin",
-    "pdb_temp",
-}
-RESERVED = "node state cpu dimm slot fan rotor psu rail sensor collector selector le quantile job instance".split()
+from .sensors import SENSORS, LEGACY
+
+STRATEGIES = ("auto", "targeted", "category", "full")
+RESERVED = frozenset("node state cpu dimm slot fan rotor psu rail sensor collector selector le quantile job instance".split())
+
+
+class Group(TypedDict):
+    name: str
+    sensors: list[str]
+    interval_seconds: int
+    max_age_seconds: int
+    strategy: str
+    health: bool
+    health_interval_seconds: int
+    health_max_age_seconds: int
+
+
+class SensorSettings(TypedDict):
+    interval_seconds: int
+    max_age_seconds: int
+    strategy: str
+
+
+class HealthSettings(TypedDict):
+    interval_seconds: int
+    max_age_seconds: int
+    enabled: bool
+
+
+class Config(TypedDict):
+    version: int
+    port: int
+    collective: bool
+    labels: list[str]
+    polling: dict[str, int]
+    sensors: SensorSettings
+    health: HealthSettings
+    groups: list[Group]
+
+
+class Marked(dict):
+    """Keep source locations for errors without adding fields to the output."""
+
+
+def location(data, key):
+    line = getattr(data, "lines", {}).get(key)
+    return f" (line {line})" if line else ""
 
 
 class Loader(yaml.SafeLoader):
-    def construct_mapping(self, node, deep=False):
-        result = super().construct_mapping(node, deep)
-        if len(result) != len(node.value):
-            raise ValueError("Duplicate YAML key")
-        return result
+    def construct_yaml_map(self, node):
+        result = Marked()
+        result.lines = {}
+        yield result
+        if any(k.tag == "tag:yaml.org,2002:merge" for k, _ in node.value):
+            raise ValueError(f"YAML merge keys are unsupported at line {node.start_mark.line+1}. Use profiles.")
+        for k, v in node.value:
+            key = self.construct_object(k)
+            line = k.start_mark.line + 1
+            if not isinstance(key, str):
+                raise ValueError(f"Expected a string key at line {line}")
+            if key in result:
+                raise ValueError(f"Duplicate YAML key {key!r} at line {line}, first defined at line {result.lines[key]}")
+            result.lines[key] = line
+            result[key] = self.construct_object(v)
+
+
+Loader.add_constructor("tag:yaml.org,2002:map", Loader.construct_yaml_map)
 
 
 def check(condition, message):
@@ -29,7 +83,9 @@ def check(condition, message):
 def fields(data, allowed, path):
     check(isinstance(data, dict), f"{path} must be a mapping")
     extra = set(data).difference(allowed)
-    check(not extra, f"Unknown fields in {path}: {extra}")
+    if extra:
+        key = next(k for k in data if k in extra)
+        raise ValueError(f"Unknown field {path}.{key}{location(data, key)}")
 
 
 def unique(values, path):
@@ -39,60 +95,109 @@ def unique(values, path):
     return values
 
 
-def resolve(data):
-    fields(data, "version groups port collective labels polling sensors health".split(), "root")
+def positive(value, path, source, key):
+    check(type(value) is int and value > 0,
+          f"{path} must be a positive integer{location(source, key)}")
+    return value
+
+
+def timing(source, base, path, prefix=""):
+    interval_key = prefix + "interval_seconds"
+    age_key = prefix + "max_age_seconds"
+    interval = positive(source.get(interval_key, base["interval_seconds"]),
+                        f"{path}.{interval_key}", source, interval_key)
+    age = positive(source.get(age_key, base.get("max_age_seconds", interval * 3)),
+                   f"{path}.{age_key}", source, age_key)
+    check(age > interval, f"{path}.{age_key} must exceed {interval_key} ({interval})"
+          + (location(source, age_key) or location(source, interval_key)))
+    return interval, age
+
+
+def resolve(data) -> Config:
+    fields(data, "version groups port collective labels polling sensors health profiles".split(), "root")
     version = data.get("version", 1)
-    check(type(version) is int and version in (1, 2), "Expected version 1 or 2")
+    check(type(version) is int and version in (1, 2), "Expected version 1 or 2" + location(data, "version"))
     if version == 1:
         fields(data, "version groups port collective labels".split(), "legacy config")
     result = dict(version=version, port=data.get("port", 13101),
                   collective=data.get("collective", False), groups=[])
-    check(type(result["port"]) is int and 1 <= result["port"] <= 65535, "Invalid port")
-    check(type(result["collective"]) is bool, "collective must be boolean")
+    check(type(result["port"]) is int and 1 <= result["port"] <= 65535, "Invalid port" + location(data, "port"))
+    check(type(result["collective"]) is bool, "collective must be boolean" + location(data, "collective"))
     result["labels"] = unique(data.get("labels", []), "labels")
     for label in result["labels"]:
         check(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", label)
-              and not label.startswith("__") and label not in RESERVED, f"Invalid label {label}")
+              and not label.startswith("__") and label not in RESERVED, f"Invalid label {label}" + location(data, "labels"))
 
-    defaults = {
-        "polling": dict(batch_size=32, max_concurrent_requests=2,
-                        request_timeout_seconds=20, metadata_interval_seconds=300),
-        "health": dict(enabled=True, interval_seconds=60, max_age_seconds=180),
-        "sensors": dict(strategy="auto", interval_seconds=30, max_age_seconds=90),
-    }
-    for section, base in defaults.items():
-        overrides = data.get(section, {})
-        fields(overrides, base, section)
-        opts = result[section] = {**base, **overrides}
-        for key, value in opts.items():
-            if key == "enabled":
-                check(type(value) is bool, "health.enabled must be boolean")
-            elif key == "strategy":
-                check(value in ("auto", "targeted", "category", "full"), "Invalid strategy")
-            else:
-                check(type(value) is int and value > 0, f"Invalid {section}.{key}")
-        if "max_age_seconds" in opts:
-            check(opts["max_age_seconds"] > opts["interval_seconds"],
-                  f"{section} max age must exceed interval")
+    polling = dict(batch_size=32, max_concurrent_requests=2,
+                   request_timeout_seconds=20, metadata_interval_seconds=300)
+    overrides = data.get("polling", {})
+    fields(overrides, polling, "polling")
+    for key, value in overrides.items():
+        polling[key] = positive(value, f"polling.{key}", overrides, key)
+    result["polling"] = polling
+
+    for section, default_interval, option, default_value in (
+        ("sensors", 30, "strategy", "auto"), ("health", 60, "enabled", True)
+    ):
+        raw = data.get(section, {})
+        fields(raw, (option, "interval_seconds", "max_age_seconds"), section)
+        interval, age = timing(raw, {"interval_seconds": default_interval}, section)
+        result[section] = {"interval_seconds": interval, "max_age_seconds": age,
+                           option: raw.get(option, default_value)}
+    check(type(result["health"]["enabled"]) is bool,
+          "health.enabled must be boolean" + location(data.get("health"), "enabled"))
+    check(result["sensors"]["strategy"] in STRATEGIES,
+          f"sensors.strategy must be one of {STRATEGIES}" + location(data.get("sensors"), "strategy"))
+
+    profiles = data.get("profiles", {})
+    check(isinstance(profiles, dict), "profiles must map names to sensor lists")
+    for name, values in profiles.items():
+        path = f"profiles.{name}" + location(profiles, name)
+        check(isinstance(name, str) and name.strip(), f"Invalid profile name in {path}")
+        invalid = set(unique(values, path)) - SENSORS
+        check(not invalid, f"Unknown sensors in {path}: {sorted(invalid)}")
 
     groups = data.get("groups")
     check(isinstance(groups, list) and groups, "At least one group is required")
     names = set()
-    for group in groups:
-        fields(group, ["name", "sensors"] + (["health"] if version == 2 else []), "group")
+    for index, group in enumerate(groups):
+        path = f"groups[{index}]"
+        allowed = {"name", "sensors"}
+        if version == 2:
+            allowed.update(Group.__annotations__, ["profiles"])
+        fields(group, allowed, path)
         name = group.get("name")
-        check(isinstance(name, str) and name.strip() and "/" not in name and name not in (".", "..") and name not in names, "Invalid or duplicate group")
+        check(isinstance(name, str) and name.strip() == name and name and "/" not in name
+              and name not in (".", "..") and name not in names,
+              f"Invalid or duplicate {path}.name {name!r}" + location(group, "name"))
         names.add(name)
-        requested = unique(group.get("sensors", []), name)
+        requested = unique(group.get("sensors", []), f"{path}.sensors" + location(group, "sensors"))
         legacy_health = version == 1 and "health" in requested
-        selected = [s for s in requested if not (legacy_health and s == "health")]
-        check(set(selected) <= SENSORS, f"Unknown sensors for {name}: {set(selected) - SENSORS}")
-        if version == 1:
-            check(set(selected) <= {"total_power", "avg_cpu_temp", "inlet_temp", "cpu_power",
-                                    "mem_power", "dc_energy"}, "Use version 2 for new sensors")
+        selected = []
+        for profile in unique(group.get("profiles", []), f"{path}.profiles"):
+            check(profile in profiles, f"Unknown profile {profile!r} in {path}" + location(group, "profiles"))
+            selected.extend(profiles[profile])
+        selected.extend(k for k in requested if not (legacy_health and k == "health"))
+        invalid = set(selected) - (LEGACY.keys() if version == 1 else SENSORS)
+        check(not invalid, f"Unknown sensors for {name}: {sorted(invalid)}" + location(group, "sensors"))
         enabled = group.get("health", True) if version == 2 else legacy_health
-        check(type(enabled) is bool, f"Invalid health flag for {name}")
-        result["groups"].append(dict(name=name, sensors=selected,
-                                     health=result["health"]["enabled"] and enabled))
+        check(type(enabled) is bool, f"Invalid health flag for {name}" + location(group, "health"))
+        strategy = group.get("strategy", result["sensors"]["strategy"])
+        check(strategy in STRATEGIES, f"Invalid strategy for {name}" + location(group, "strategy"))
+
+        def group_timing(section, prefix):
+            # Only explicitly configured global ages are inherited.
+            base = {"interval_seconds": result[section]["interval_seconds"]}
+            if "max_age_seconds" in data.get(section, {}):
+                base["max_age_seconds"] = result[section]["max_age_seconds"]
+            return timing(group, base, path, prefix)
+
+        interval, age = group_timing("sensors", "")
+        health_interval, health_age = group_timing("health", "health_")
+        result["groups"].append(Group(
+            name=name, sensors=list(dict.fromkeys(selected)), strategy=strategy,
+            interval_seconds=interval, max_age_seconds=age,
+            health=result["health"]["enabled"] and enabled,
+            health_interval_seconds=health_interval, health_max_age_seconds=health_age))
     check(any(g["health"] or g["sensors"] for g in result["groups"]), "No active collectors")
     return result

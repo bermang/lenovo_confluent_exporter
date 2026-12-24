@@ -1,0 +1,115 @@
+"""Regression tests for config inheritance and mixed-rate collection."""
+import asyncio
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+from lenovo_exporter.config import Loader, resolve
+from lenovo_exporter.runtime import Exporter
+from lenovo_exporter.sensors import SENSORS
+from test_v2 import Fixture
+
+
+class ConfigTests(unittest.TestCase):
+    def test_source_locations(self):
+        with self.assertRaisesRegex(ValueError, "port.*line 2.*line 1"):
+            yaml.load("port: 1\nport: 2", Loader=Loader)
+        with self.assertRaisesRegex(ValueError, r"groups\[0\].intervl.*line 4"):
+            resolve(yaml.load("version: 2\ngroups:\n- name: x\n  intervl: 5", Loader=Loader))
+
+    def test_ages_and_profiles(self):
+        cfg = resolve(dict(version=2, profiles={"p": ["total_power"]},
+                           sensors=dict(interval_seconds=80), health=dict(interval_seconds=180),
+                           groups=[dict(name="a", profiles=["p"], sensors=["total_power"]),
+                                   dict(name="b", interval_seconds=15, health_interval_seconds=75)]))
+        a, b = cfg["groups"]
+        self.assertEqual(a["sensors"], ["total_power"])
+        self.assertEqual((a["max_age_seconds"], a["health_max_age_seconds"]), (240, 540))
+        self.assertEqual((b["max_age_seconds"], b["health_max_age_seconds"]), (45, 225))
+        self.assertEqual(len(SENSORS), 18)
+
+    def test_explicit_age(self):
+        cfg = dict(version=2, sensors={"max_age_seconds": 150},
+                   groups=[dict(name="a", interval_seconds=60)])
+        self.assertEqual(resolve(cfg)["groups"][0]["max_age_seconds"], 150)
+        cfg["groups"][0]["interval_seconds"] = 160
+        with self.assertRaisesRegex(ValueError, "max_age_seconds"):
+            resolve(cfg)
+        cfg["groups"][0]["max_age_seconds"] = 500
+        self.assertEqual(resolve(cfg)["groups"][0]["max_age_seconds"], 500)
+
+    def test_bad_overrides(self):
+        for arg in [dict(profiles=["oops"]), dict(interval_seconds=True),
+                    dict(health_interval_seconds=0), dict(strategy="fast")]:
+            with self.subTest(arg=arg), self.assertRaises(ValueError):
+                resolve(dict(version=2, groups=[dict(name="test", **arg)]))
+
+
+class MixedRateTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.pool = Fixture()
+        self.pool.records["attributes/current"] = [("n", {"hardwaremanagement.method": {"value": "ipmi"}})]
+        self.cfg = resolve(dict(version=2, groups=[
+            dict(name="a", strategy="full", sensors=["cpu_power", "mem_power"]),
+            dict(name="b", strategy="full", sensors=["cpu_power"], interval_seconds=10,
+                 health_interval_seconds=15)]))
+        self.e = Exporter(self.cfg, self.pool)
+        await self.e.refresh()
+        self.path = "sensors/hardware/all/all"
+        self.pool.records[self.path] = [("n", {"sensors":[
+            dict(name="CPU Power", value=10, units="W"),
+            dict(name="Mem Power", value=20, units="W")]})]
+
+    def values(self):
+        return {s.name: s.value for f in self.e.snapshot.collect() for s in f.samples}
+
+    async def test_overlap_and_per_selector_expiry(self):
+        await self.e.cycle("sensors", {10, 30})
+        self.assertEqual(self.pool.calls.count(("n", self.path)), 1)
+        self.pool.records[self.path][0][1]["sensors"][1]["value"] = 99
+        await self.e.cycle("sensors", {10})
+        self.assertEqual(self.values()["confluent_memory_power_watts"], 20)
+        with patch("lenovo_exporter.snapshot.time.monotonic",
+                   return_value=self.e.snapshot.discovered + 40):
+            samples = self.values()
+            self.assertNotIn("confluent_cpu_power_watts", samples)
+            self.assertIn("confluent_memory_power_watts", samples)
+        await self.e.cycle("health", {60})
+        self.assertNotIn(("n","health/hardware"), self.pool.calls)
+        await self.e.cycle("health", {15})
+        self.assertIn(("n","health/hardware"), self.pool.calls)
+
+    async def test_failure_survives_unrelated_success(self):
+        self.pool.records[self.path] = [("n", {"error": "timeout"})]
+        await self.e.cycle("sensors", {30})
+        self.pool.records[self.path] = [("n", {"sensors": []})]
+        await self.e.cycle("sensors", {10})
+        self.assertEqual(self.values()["confluent_collection_success"], 0)
+        await self.e.cycle("sensors", {30})
+        self.assertEqual(self.values()["confluent_collection_success"], 1)
+
+    async def test_coincident_deadlines_and_overrun(self):
+        # A slow initial poll crosses the 10 second deadline. Skip that
+        # repeat and still batch both schedules at t=30.
+        clock = [0]
+        calls = []
+
+        async def sleep(delay):
+            clock[0] += delay
+            if clock[0] > 30:
+                raise asyncio.CancelledError()
+
+        async def cycle(kind, due):
+            calls.append((clock[0], due))
+            if len(calls) == 1:
+                clock[0] += 12
+
+        with patch("lenovo_exporter.runtime.time") as timer, \
+                patch("lenovo_exporter.runtime.asyncio.sleep", sleep), \
+                patch.object(self.e, "cycle", cycle):
+            timer.monotonic.side_effect = lambda: clock[0]
+            with self.assertRaises(asyncio.CancelledError):
+                await self.e.periodic("sensors", {10, 30})
+        self.assertEqual(calls, [(0, {10, 30}), (20, {10}), (30, {10, 30})])
+        self.assertEqual(self.e.snapshot.overruns["sensors"], 1)

@@ -34,17 +34,23 @@ class Snapshot:
         return (self.discovered is not None and time.monotonic() - self.discovered <
                 2 * self.cfg["polling"]["metadata_interval_seconds"])
 
-    def update(self, node, member, kind, ok, paths, missing=(), unknown=False):
-        # Each completed path replaces its previous series, even when explicitly empty.
+    def update(self, node, member, kind, ok, paths, missing=(), unknown=False,
+               attempted=(), errors=()):
+        # Each completed selector replaces its previous series, even when explicitly empty.
         with self.lock:
             if self.nodes.get(node) is not member:
                 return
             self.unknown += int(unknown)
             key = (node, kind)
-            _, last, previous, _ = self.records.get(key, (False, None, {}, ()))
+            _, last, previous, absent, failed = self.records.get(key, (False, None, {}, (), ()))
+            # A successful fast poll cannot hide a failure in a slower selector.
+            if kind == "sensors":
+                missing = set(absent).difference(attempted) | set(missing)
+                failed = set(failed).difference(attempted) | set(errors)
+                ok = ok and not failed
             samples = previous.copy()
             samples.update(paths)
-            self.records[key] = ok, time.time() if ok else last, samples, tuple(missing)
+            self.records[key] = ok, time.time() if ok else last, samples, tuple(missing), tuple(failed)
 
     def finished(self, kind, elapsed, missed):
         with self.lock:
@@ -78,7 +84,7 @@ class Snapshot:
             emit("confluent_collection_duration_seconds", {"collector": kind}, elapsed)
             emit("confluent_collection_overruns", {"collector": kind}, overruns[kind], True)
         now = time.monotonic()
-        for (node, kind), (ok, last, paths, missing) in records.items():
+        for (node, kind), (ok, last, paths, missing, _) in records.items():
             if node not in nodes:
                 continue
             labels = dict(node=node)
@@ -89,8 +95,11 @@ class Snapshot:
                 emit("confluent_collection_last_success_timestamp_seconds", target, last)
             for selector in sorted(missing):
                 emit("confluent_sensor_unavailable", dict(labels, selector=selector), 1)
-            for stamp, readings in paths.values():
-                if now - stamp >= self.cfg[kind]["max_age_seconds"]:
+            for key, (stamp, readings) in paths.items():
+                policy = nodes[node][kind]
+                if kind == "sensors":
+                    policy = policy[key]
+                if now - stamp >= policy.max_age:
                     continue
                 for (name, components), value in readings.items():
                     emit(name, {**labels, **dict(components)}, value)

@@ -13,11 +13,11 @@ polling:
 health:
   enabled: true             # Default even if this whole section is omitted
   interval_seconds: 60
-  max_age_seconds: 180
+  # max_age_seconds: 180  # Omit for 3 times the effective interval
 
 sensors:
   interval_seconds: 30
-  max_age_seconds: 90
+  # max_age_seconds: 90   # Omit for 3 times the effective interval
   strategy: auto            # auto, targeted, category or full
 
 groups:

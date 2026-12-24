@@ -53,20 +53,25 @@ class Exporter:
                 values["health"] = time.monotonic(), {key: CODES.get(state, 3)}
             self.snapshot.update(node, member, "health", ok, values, unknown=unknown)
 
-    async def sensors(self, batch):
+    async def sensors(self, batch, due=None):
         unsupported = self.unsupported
         requests = defaultdict(dict)
         updates = defaultdict(dict)
         missing = defaultdict(set)
-        errors = set()
+        errors = defaultdict(set)
+        attempted = defaultdict(set)
         for node, member in batch.items():
-            paths = plan(member["method"], member["sensors"],
-                         self.cfg["sensors"]["strategy"], self.legacy)
-            for path, keys in paths.items():
-                if (node, path) in unsupported:
-                    missing[node].update(keys)
-                else:
-                    requests[path][node] = keys
+            by_strategy = defaultdict(set)
+            for key, policy in member["sensors"].items():
+                if due is None or policy.interval in due:
+                    by_strategy[policy.strategy].add(key)
+                    attempted[node].add(key)
+            for strategy, keys in by_strategy.items():
+                for path, selectors in plan(member["method"], keys, strategy, self.legacy).items():
+                    if (node, path) in unsupported:
+                        missing[node].update(selectors)
+                    else:
+                        requests[path].setdefault(node, set()).update(selectors)
 
         for path, targets in requests.items():
             found = defaultdict(set)
@@ -80,7 +85,7 @@ class Exporter:
                         unsupported.add((node, path))
                         samples[node] = {}
                     else:
-                        errors.add(node)
+                        errors[node].update(targets[node])
                     return
                 if "sensors" in data:
                     values = samples[node]
@@ -89,20 +94,22 @@ class Exporter:
                         if result:
                             key, series, value = result
                             found[node].add(key)
-                            values[series] = value
+                            values.setdefault(key, {})[series] = value
 
             await self.pool.request(",".join(targets), "sensors/hardware/" + path, accept)
             for node, keys in targets.items():
                 if node not in samples:
-                    errors.add(node)
+                    errors[node].update(keys)
                     continue
-                updates[node][path] = time.monotonic(), samples[node]
+                for key in keys:
+                    updates[node][key] = time.monotonic(), samples[node].get(key, {})
                 missing[node].update(keys - found[node])
         for node, member in batch.items():
-            self.snapshot.update(node, member, "sensors", node not in errors,
-                                 updates[node], missing[node])
+            self.snapshot.update(node, member, "sensors", not errors[node],
+                                 updates[node], missing[node], attempted=attempted[node],
+                                 errors=errors[node])
 
-    async def cycle(self, kind):
+    async def cycle(self, kind, due=None):
         if kind == "metadata":
             await self.refresh()
             return
@@ -110,7 +117,8 @@ class Exporter:
             return
         grouped = defaultdict(dict)
         for node, member in self.snapshot.nodes.items():
-            if member[kind]:
+            policies = [member["health"]] if kind == "health" else member["sensors"].values()
+            if any(p and (due is None or p.interval in due) for p in policies):
                 grouped[member["method"] if kind == "sensors" else "health"][node] = member
         size = self.cfg["polling"]["batch_size"]
         batches = []
@@ -118,7 +126,7 @@ class Exporter:
             names = sorted(group)
             for offset in range(0, len(names), size):
                 batches.append({n: group[n] for n in names[offset:offset+size]})
-        collect = self.health if kind == "health" else self.sensors
+
         # Limit queue depth so a large sensor sweep cannot monopolize the pool.
         pending = iter(batches)
 
@@ -128,7 +136,10 @@ class Exporter:
                     return
                 current = {n: m for n, m in batch.items() if self.snapshot.nodes.get(n) is m}
                 if current:
-                    await collect(current)
+                    if kind == "health":
+                        await self.health(current)
+                    else:
+                        await self.sensors(current, due)
 
         workers = min(len(batches), self.cfg["polling"]["max_concurrent_requests"])
         tasks = [asyncio.create_task(worker()) for _ in range(workers)]
@@ -139,29 +150,40 @@ class Exporter:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def periodic(self, kind, interval, delay=0):
-        due = time.monotonic() + delay
+    async def periodic(self, kind, intervals, delay=0):
+        # Coincident deadlines share a range request. Never run two cycles of
+        # the same collector concurrently. A different overdue interval runs next.
+        start_at = time.monotonic() + delay
+        deadlines = dict.fromkeys(intervals, start_at)
         while True:
-            await asyncio.sleep(max(0, due - time.monotonic()))
+            await asyncio.sleep(max(0, min(deadlines.values()) - time.monotonic()))
             start = time.monotonic()
+            due = {period for period, tick in deadlines.items() if tick <= start}
+            if not due:
+                continue
             try:
-                await self.cycle(kind)
+                await self.cycle(kind, due)
             except Exception:
                 logging.exception("Failed %s cycle", kind)
             now = time.monotonic()
-            missed = int((now - due) // interval)
+            missed = 0
+            for period in due:
+                skipped = int((now - deadlines[period]) // period)
+                deadlines[period] += (skipped + 1) * period
+                missed += skipped
             self.snapshot.finished(kind, now - start, missed)
-            due += (missed + 1) * interval
 
     async def run(self):
         tasks = []
         try:
             await self.refresh()
             for kind in ("health", "sensors"):
-                if any(g[kind] for g in self.cfg["groups"]):
-                    tasks.append(asyncio.create_task(self.periodic(kind, self.cfg[kind]["interval_seconds"])))
+                field = "health_interval_seconds" if kind == "health" else "interval_seconds"
+                intervals = {g[field] for g in self.cfg["groups"] if g[kind]}
+                if intervals:
+                    tasks.append(asyncio.create_task(self.periodic(kind, intervals)))
             interval = self.cfg["polling"]["metadata_interval_seconds"]
-            tasks.append(asyncio.create_task(self.periodic("metadata", interval, interval)))
+            tasks.append(asyncio.create_task(self.periodic("metadata", [interval], interval)))
             await asyncio.gather(*tasks)
         finally:
             for task in tasks:

@@ -1,0 +1,26 @@
+# Replace these example ranges with your own Confluent groups.
+version: 2
+sensors:
+  interval_seconds: 30
+  strategy: auto
+health:
+  enabled: true
+  interval_seconds: 60
+
+profiles:
+  basic: [total_power, inlet_temp, avg_cpu_temp]
+  electrical: [total_power, cpu_power, mem_power, psu_power]
+
+groups:
+  - name: compute
+    profiles: [basic]
+  - name: priority
+    # A compute member also in priority keeps temperatures at 30 s.
+    profiles: [electrical]
+    interval_seconds: 15
+    health_interval_seconds: 30
+    strategy: targeted
+  - name: smms
+    sensors: [psu_power, fan_speed]
+    interval_seconds: 120
+    strategy: category

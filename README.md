@@ -4,6 +4,8 @@
 
 ## v2 alpha
 
+[Example with group intervals, strategies and reusable profiles](design/config.intervals.yaml)
+
 The [v2 package](lenovo_exporter) runs on a Confluent 4.x management host with
 Python 3.10+, the Lenovo async client and access to /var/run/confluent/api.sock.
 The original single-file executable remains separate. Use [the v2 guide](design/README.md)
