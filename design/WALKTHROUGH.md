@@ -52,7 +52,7 @@ An unsupported sensor behaves differently. A node-level 404 suppresses retries f
 | Goal | Edit first | Check |
 |---|---|---|
 | Adjust default intervals | config.py | design/test_preview.py |
-| Recognize a new spelling or unit | sensors.py rules and decode | test_planner_and_units |
+| Recognize a new spelling or unit | sensors.py BUILTINS and Registry.decode | test_planner_and_units |
 | Change request batching | runtime.py cycle | test_ownership_and_overlap |
 | Change timeout recovery | transport.py Pool.request | test_timeout_partial_and_reconnect |
 | Change stale data policy | snapshot.py collect | test_health_split_and_expiry |

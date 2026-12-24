@@ -14,7 +14,10 @@ def main():
     parser = argparse.ArgumentParser(description="Lenovo Confluent exporter")
     parser.add_argument("-f", "--configfile", default="/etc/confluent/exporter/config.yaml")
     parser.add_argument("--listen", help="Bind address (v2 defaults to 127.0.0.1)")
-    parser.add_argument("--check-config", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-config", action="store_true")
+    mode.add_argument("--diagnose-sensors", action="store_true",
+                      help="Read all raw sensors once on eligible nodes and report unmapped names")
     args = parser.parse_args()
     try:
         with open(args.configfile, encoding="utf-8") as stream:
@@ -26,6 +29,9 @@ def main():
         return
     sys.path.append("/opt/confluent/lib/python")
     logging.basicConfig(level=logging.INFO)
+    if args.diagnose_sensors:
+        from .diagnostics import diagnose
+        raise SystemExit(0 if asyncio.run(diagnose(cfg)) else 1)
     exporter = Exporter(cfg)
     registry = CollectorRegistry()
     registry.register(exporter.snapshot)

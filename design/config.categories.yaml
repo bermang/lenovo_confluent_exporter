@@ -1,0 +1,22 @@
+# Edit the groups for your cluster. Hardware health defaults to enabled.
+version: 2
+profiles:
+  baseline: [total_power, inlet_temp]
+
+groups:
+  - name: compute
+    profiles: [baseline]
+    collect: [power, temperature, fans]
+    sensors: [airflow]
+  - name: smms
+    sensors: [psu_power, fan_speed]
+
+# Optional example for a platform with this exact sensor and unit.
+# A custom definition joins its category and is also a selectable sensor.
+# custom_sensors:
+#   water_inlet_temp:
+#     category: temperature
+#     match: Water Inlet Temp
+#     unit: "\u00b0C"
+#     metric: water_inlet_temperature_celsius
+#     description: Coolant inlet temperature in degrees Celsius.

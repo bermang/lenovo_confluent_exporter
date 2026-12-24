@@ -5,7 +5,7 @@ from typing import TypedDict
 
 import yaml
 
-from .sensors import SENSORS, LEGACY
+from .sensors import Registry, LEGACY
 
 STRATEGIES = ("auto", "targeted", "category", "full")
 RESERVED = frozenset("node state cpu dimm slot fan rotor psu rail sensor collector selector le quantile job instance".split())
@@ -44,6 +44,7 @@ class Config(TypedDict):
     sensors: SensorSettings
     health: HealthSettings
     groups: list[Group]
+    custom_sensors: dict[str, dict[str, str]]
 
 
 class Marked(dict):
@@ -119,7 +120,7 @@ def valid_manager(name):
 
 
 def resolve(data) -> Config:
-    fields(data, "version groups port collective labels polling sensors health profiles".split(), "root")
+    fields(data, "version groups port collective labels polling sensors health profiles custom_sensors".split(), "root")
     version = data.get("version", 1)
     check(type(version) is int and version in (1, 2), "Expected version 1 or 2" + location(data, "version"))
     if version == 1:
@@ -165,12 +166,18 @@ def resolve(data) -> Config:
     check(result["sensors"]["strategy"] in STRATEGIES,
           f"sensors.strategy must be one of {STRATEGIES}" + location(data.get("sensors"), "strategy"))
 
+    custom = data.get("custom_sensors", {})
+    check(isinstance(custom, dict), "custom_sensors must be a mapping")
+    registry = Registry(custom)
+    result["custom_sensors"] = {name: dict(fields) for name, fields in custom.items()}
+    selectors = registry.definitions.keys()
+
     profiles = data.get("profiles", {})
     check(isinstance(profiles, dict), "profiles must map names to sensor lists")
     for name, values in profiles.items():
         path = f"profiles.{name}" + location(profiles, name)
         check(isinstance(name, str) and name.strip(), f"Invalid profile name in {path}")
-        invalid = set(unique(values, path)) - SENSORS
+        invalid = set(unique(values, path)) - selectors
         check(not invalid, f"Unknown sensors in {path}: {sorted(invalid)}")
 
     groups = data.get("groups")
@@ -180,7 +187,7 @@ def resolve(data) -> Config:
         path = f"groups[{index}]"
         allowed = {"name", "sensors"}
         if version == 2:
-            allowed.update(Group.__annotations__, ["profiles"])
+            allowed.update(Group.__annotations__, ["profiles", "collect"])
         fields(group, allowed, path)
         name = group.get("name")
         check(isinstance(name, str) and name.strip() == name and name and "/" not in name
@@ -190,11 +197,15 @@ def resolve(data) -> Config:
         requested = unique(group.get("sensors", []), f"{path}.sensors" + location(group, "sensors"))
         legacy_health = version == 1 and "health" in requested
         selected = []
+        for category in unique(group.get("collect", []), f"{path}.collect"):
+            check(category in registry.categories, f"Unknown category {category!r} in {path}"
+                  + location(group, "collect"))
+            selected.extend(sorted(registry.categories[category]))
         for profile in unique(group.get("profiles", []), f"{path}.profiles"):
             check(profile in profiles, f"Unknown profile {profile!r} in {path}" + location(group, "profiles"))
             selected.extend(profiles[profile])
         selected.extend(k for k in requested if not (legacy_health and k == "health"))
-        invalid = set(selected) - (LEGACY.keys() if version == 1 else SENSORS)
+        invalid = set(selected) - (LEGACY.keys() if version == 1 else selectors)
         check(not invalid, f"Unknown sensors for {name}: {sorted(invalid)}" + location(group, "sensors"))
         enabled = group.get("health", True) if version == 2 else legacy_health
         check(type(enabled) is bool, f"Invalid health flag for {name}" + location(group, "health"))

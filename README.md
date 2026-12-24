@@ -4,6 +4,8 @@
 
 ## v2 alpha
 
+Choose [sensor categories and custom mappings](design/config.categories.yaml) or individual sensors. See the [Redfish comparison](design/redfish-comparison.md) for why the normalized readings keep their dedicated endpoints.
+
 [Example with group intervals, strategies and reusable profiles](design/config.intervals.yaml)
 
 The [v2 package](lenovo_exporter) runs on a Confluent 4.x management host with

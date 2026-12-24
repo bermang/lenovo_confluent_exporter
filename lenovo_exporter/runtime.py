@@ -4,7 +4,6 @@ from collections import defaultdict
 import logging
 import time
 
-from .sensors import decode, plan
 from .snapshot import Snapshot
 from .transport import Pool
 from .discovery import Discovery
@@ -74,6 +73,7 @@ class Exporter:
             self.snapshot.update(node, member, "health", ok, values, unknown=unknown)
 
     async def sensors(self, batch, due=None):
+        registry = self.snapshot.registry
         unsupported = self.unsupported
         requests = defaultdict(dict)
         updates = defaultdict(dict)
@@ -86,15 +86,18 @@ class Exporter:
                 if due is None or policy.interval in due:
                     by_strategy[policy.strategy].add(key)
                     attempted[node].add(key)
+            combined = defaultdict(set)
             for strategy, keys in by_strategy.items():
-                for path, selectors in plan(member["method"], keys, strategy, self.legacy).items():
-                    if (node, path) in unsupported:
-                        missing[node].update(selectors)
-                    else:
-                        requests[path].setdefault(node, set()).update(selectors)
+                for path, selectors in registry.plan(member["method"], keys, strategy, self.legacy).items():
+                    combined[path].update(selectors)
+            for path, selectors in registry.consolidate(combined).items():
+                if (node, path) in unsupported:
+                    missing[node].update(selectors)
+                else:
+                    requests[path][node] = selectors
 
         for path, targets in requests.items():
-            found = defaultdict(set)
+            conflicts = set()
             samples = defaultdict(dict)
 
             def accept(node, data):
@@ -110,11 +113,18 @@ class Exporter:
                 if "sensors" in data:
                     values = samples[node]
                     for sensor in data["sensors"]:
-                        result = decode(sensor, targets[node], self.legacy, path)
+                        result = registry.decode(sensor, targets[node], self.legacy, path)
                         if result:
                             key, series, value = result
-                            found[node].add(key)
-                            values.setdefault(key, {})[series] = value
+                            readings = values.setdefault(key, {})
+                            if (node, series) in conflicts:
+                                continue
+                            if series in readings:
+                                del readings[series]
+                                conflicts.add((node, series))
+                                self.snapshot.conflict()
+                                continue
+                            readings[series] = value
 
             await self.hardware(targets, "sensors/hardware/" + path, accept)
             for node, keys in targets.items():
@@ -123,7 +133,7 @@ class Exporter:
                     continue
                 for key in keys:
                     updates[node][key] = time.monotonic(), samples[node].get(key, {})
-                missing[node].update(keys - found[node])
+                missing[node].update(k for k in keys if not samples[node].get(k))
         for node, member in batch.items():
             self.snapshot.update(node, member, "sensors", not errors[node],
                                  updates[node], missing[node], attempted=attempted[node],

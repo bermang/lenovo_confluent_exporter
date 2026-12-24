@@ -1,5 +1,7 @@
 """Shared snapshot. No Confluent I/O on HTTP threads."""
 from collections import Counter
+
+from .sensors import Registry
 from threading import Lock
 import time
 
@@ -9,6 +11,8 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 class Snapshot:
     def __init__(self, cfg, metrics=None):
         self.metrics = metrics
+        self.registry = Registry(cfg.get("custom_sensors"))
+        self.conflicts = 0
         self.groups = {}
         self.cfg = cfg
         self.lock = Lock()
@@ -55,6 +59,10 @@ class Snapshot:
             samples.update(paths)
             self.records[key] = ok, time.time() if ok else last, samples, tuple(missing), tuple(failed)
 
+    def conflict(self):
+        with self.lock:
+            self.conflicts += 1
+
     def finished(self, kind, elapsed, missed):
         with self.lock:
             self.durations[kind] = elapsed
@@ -71,15 +79,17 @@ class Snapshot:
             overruns = self.overruns.copy()
             discovery_ok = self.discovery_ok and self.current()
             unknown = self.unknown
+            conflicts = self.conflicts
             groups = self.groups
         families = {}
 
         def emit(name, labels, value, counter=False):
             if name not in families:
                 cls = CounterMetricFamily if counter else GaugeMetricFamily
-                families[name] = cls(name, name.replace("_", " "), labels=list(labels))
+                families[name] = cls(name, self.registry.help[name], labels=list(labels))
             families[name].add_metric(list(labels.values()), value)
 
+        emit("confluent_sensor_conflicts", {}, conflicts, True)
         emit("confluent_discovery_success", {}, int(discovery_ok))
         if self.metrics is not None:
             yield from self.metrics.collect()

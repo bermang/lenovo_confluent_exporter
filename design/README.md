@@ -100,9 +100,43 @@ Read /noderange/<range>/health/hardware once per health cycle. Extract health.va
 
 Use collector="health" or "sensors". Apply configured node labels consistently to node metrics. Retain the last known health during a failed poll for up to 180 seconds from its last successful retrieval. Then omit the stale hardware sample. Keep failure diagnostics visible. Disablement removes the collector's series. Alert on collection failures and freshness separately from hardware severity. A known critical node must not appear healthy after a timeout.
 
+## Sensor selection
+
+A v2 group accepts any combination of profiles, sensors and collect. The union is deduplicated before overlapping groups are resolved. A category selects known metrics, including every matching component and any custom definitions in that category. It never generates arbitrary labels from unknown sensor names.
+
+```yaml
+version: 2
+groups:
+  - name: compute
+    collect: [power, temperature, fans]
+    sensors: [airflow]
+```
+
+| collect entry | Built-in selectors |
+|---|---|
+| power | total_power, cpu_power, mem_power, fan_power, psu_power |
+| temperature | inlet_temp, avg_cpu_temp, cpu_temp, cpu_margin, exhaust_temp, dimm_temp, pcie_temp, pdb_temp |
+| fans | fan_speed |
+| voltage | voltage |
+| utilization | utilization |
+| airflow | airflow |
+| energy | dc_energy |
+
+Categories describe output. The strategy controls the requests. For example, airflow requires all/all even on IPMI. Avoid it on short intervals when sweep cost is high.
+
+See [config.categories.yaml](config.categories.yaml) for custom_sensors. Each key defines one scalar selector. Match is a literal, case-insensitive full name. The trimmed unit must match exactly. Values pass through without conversion, so choose a metric suffix appropriate for the unit. Supply a unique metric without the confluent_ prefix and a description for HELP. Built-in name/unit mappings, reserved metrics and duplicate definitions are rejected. A custom definition in an existing category joins groups selecting that category. To restrict it to specific groups, select sensors individually.
+
+Run a one-shot audit on the configured nodes, respecting collective ownership:
+
+```sh
+python -m lenovo_exporter -f design/config.categories.yaml --diagnose-sensors
+```
+
+This triggers a full sensor sweep even for health-only groups. It returns JSON with numeric readings that have no recognized name/unit pair or collide, without exporting them as labels. Null readings are skipped. A failed discovery or incomplete request exits nonzero. An unmapped name alone does not indicate a failed API call. In normal operation the exporter drops conflicting series and increments confluent_sensor_conflicts_total. The bounded cache holds up to 2048 name/unit matches per registry. It never caches numeric measurements.
+
 ## Sensor contract
 
-The versioned selectors are listed in [config.py](../lenovo_exporter/config.py). They select output families, independent of how many extra readings a bulk request returns. psu_power includes input and output. voltage includes board and CMOS readings. utilization includes only supported, explicitly scaled ratios. Never infer missing values, substitute zero, export inventory or contact BMCs directly.
+The built-in definitions are in [sensors.py](../lenovo_exporter/sensors.py). They select output families, independent of how many extra readings a bulk request returns. psu_power includes input and output. voltage includes board and CMOS readings. utilization includes only supported, explicitly scaled ratios. Never infer missing values, substitute zero, export inventory or contact BMCs directly.
 
 | Strategy | Planned behavior |
 |---|---|
@@ -111,7 +145,7 @@ The versioned selectors are listed in [config.py](../lenovo_exporter/config.py).
 | category | Read only needed categories, such as power/all and temperature/all. |
 | full | Read all/all once and filter by configured families. |
 
-For every strategy preserve normalized paths where raw equivalents remain unverified. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Record unavailable selectors separately. Keep valid zeros, skip nulls and unknown units. Expire missing samples after 90 seconds, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
+All strategies preserve total_power, inlet_temp and avg_cpu_temp on dedicated normalized paths. See [the comparison](redfish-comparison.md). Energy remains separate and does not contribute to the Redfish bulk threshold. A required power/all absorbs redundant CPU and memory power requests, and all/all absorbs other raw category requests when due on the same node. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Record unavailable selectors separately. Keep valid zeros, skip nulls and unknown units. Expire missing samples after their configured age, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
 
 ## Migration and acceptance
 
