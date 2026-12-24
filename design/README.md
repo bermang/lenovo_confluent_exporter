@@ -1,0 +1,79 @@
+# Lenovo Confluent exporter v2 design
+
+Status — v2 alpha implemented in [lenovo_exporter](../lenovo_exporter). The original single-file script accepts only v1 YAML.
+The scheduler currently bounds simultaneous batches and starts the next batch when a worker is free.
+It does not yet distribute batches evenly across the interval. Collective ownership is checked locally
+against bulk metadata on refresh. Missing assignments are excluded in collective mode.
+
+## Start with health
+
+The smallest v2 configuration collects hardware health only, every 60 seconds.
+
+```yaml
+version: 2
+groups:
+  - name: compute
+```
+
+Add a sensors list to collect measurements every 30 seconds. Health remains enabled. Set health: false on a group to opt that group out. The global health.enabled switch defaults to true and false disables health everywhere, even for groups requesting it explicitly. A disabled group with no sensors contributes no work. Reject configurations with no active collectors.
+
+Use [the example](config.v2.yaml) for a migration of the repository's compute and smms groups. From the repository root, with PyYAML installed, run:
+
+```sh
+python design/preview.py v1/config.yaml
+python design/preview.py design/config.v2.yaml
+python -m unittest discover -s design
+```
+
+The preview validates YAML and resolves defaults offline. It cannot verify live membership or supported hardware. Unversioned and version 1 files preserve explicit health entries in each sensor list. In v2 health moves to a group boolean. When migrating a group that omitted health, explicitly set health: false to preserve that choice. A legacy health token in a v2 list is rejected.
+
+| Legacy series | v2 series | Conversion |
+|---|---|---|
+| health | confluent_hardware_health | Same severity codes, separate poll success |
+| total_power_watts | confluent_system_power_watts | W |
+| cpu_energy_watts | confluent_cpu_power_watts | W |
+| mem_power_watts | confluent_memory_power_watts | W |
+| inlet_temp | confluent_inlet_temperature_celsius | Celsius |
+| avg_cpu_temp | confluent_average_cpu_temperature_celsius | Celsius |
+| dc_energy_kWh | confluent_dc_energy_joules | Multiply kWh by 3,600,000 |
+
+## Runtime boundaries
+
+1. **Configuration and membership.** Load once at startup. Resolve group names through Confluent using bulk attributes/current reads. In collective mode, filter returned members by local collective.manager before scheduling. Keep only membership, method, ownership and requested custom.labels.* values. Refresh every 300 s. Remove departed nodes immediately on successful refresh. Retain the last membership on failure for at most two refresh intervals, then expire it and report failure.
+2. **Planner.** Union sensor selections per node. Include a node in health when any matching group requests it and global health is enabled. Poll once per node per path per cycle. Never use group as a label. Group work by method and requested paths. Keep nodes with unknown methods eligible for health and report explicit failures.
+3. **Transport.** Use confluent.asynclient.Command over the local socket. Start with batches of 32 nodes and two concurrent requests total. Confluent already fans out by node. One active response stream per connection. Consume through completion, discard the connection on timeout or cancellation. Use a 20 s deadline per range request. Retain valid responses from other nodes when one fails.
+4. **Scheduler.** Independent monotonic clocks for health and sensors. Start health immediately. Start the health task first and limit pending batches per collector. Coalesce missed ticks, avoid overlapping work for the same node and collector, and report overruns. Retry on the next cycle. The defaults are initial tuning choices, not fleet capacity estimates.
+5. **Snapshots.** Publish immutable per-node updates per collector as responses complete. Retain timestamps per reading so partial updates cannot refresh missing values. Serve /metrics on port 13101 from memory. Prometheus and the OpenTelemetry Prometheus receiver share this endpoint. Scrapes never initiate Confluent calls.
+
+## Health contract
+
+Read /noderange/<range>/health/hardware once per health cycle. Extract health.value from databynode. A later sensors-only diagnostic record must not overwrite the summary. Do not emit free-form messages as labels. Accept ok, warning, critical, failed and unknown. Map unexpected states to unknown and count them. A transport error, missing summary or node error is a failed poll, separate from a reported hardware state.
+
+| Proposed metric | Meaning |
+|---|---|
+| confluent_hardware_health{node,state} | One current sample per node with the original severity codes, ok 0, warning 1, critical or failed 2, unknown 3 |
+| confluent_collection_success{node,collector} | Last completed poll succeeded (1) or failed (0) |
+| confluent_collection_last_success_timestamp_seconds{node,collector} | Unix time of last successful retrieval, absent until first success |
+| confluent_collection_duration_seconds{collector} | Duration of last completed collection cycle |
+| confluent_collection_overruns_total{collector} | Scheduled cycles skipped while the previous cycle was active |
+
+Use collector="health" or "sensors". Apply configured node labels consistently to node metrics. Retain the last known health during a failed poll for up to 180 seconds from its last successful retrieval. Then omit the stale hardware sample. Keep failure diagnostics visible. Disablement removes the collector's series. Alert on collection failures and freshness separately from hardware severity. A known critical node must not appear healthy after a timeout.
+
+## Sensor contract
+
+The versioned selectors are listed in [config.py](../lenovo_exporter/config.py). They select output families, independent of how many extra readings a bulk request returns. psu_power includes input and output. voltage includes board and CMOS readings. utilization includes only supported, explicitly scaled ratios. Never infer missing values, substitute zero, export inventory or contact BMCs directly.
+
+| Strategy | Planned behavior |
+|---|---|
+| auto | Targeted IPMI. Redfish full sweep for multiple validated raw families, targeted for single readings. Other methods use targeted paths when known. |
+| targeted | Normalized total power, inlet and average CPU temperature. Named paths for individual components where supported. Use a category for repeating components without established names. |
+| category | Read only needed categories, such as power/all and temperature/all. |
+| full | Read all/all once and filter by configured families. |
+
+For every strategy preserve normalized paths where raw equivalents remain unverified. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Record unavailable selectors separately. Keep valid zeros, skip nulls and unknown units. Expire missing samples after 90 seconds, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
+
+## Migration and acceptance
+
+The v2 namespace uses confluent_ prefixes. For legacy files preserve the original metric names and units, including cpu_energy_watts, dc_energy_kWh and health. Preserve legacy state=error with code 3 on failed health reads. Use the migration table above to update dashboards. No native OTLP sender is required.
+
+Before deployment test overlapping groups, collective reassignment, health-only operation, split health records, timeout mid-stream, stale expiry, zero values and duplicate samples. Compare normalized versus raw readings on each supported model before allowing bulk substitutions. Replay captured sensor responses and compare old and new output. Benchmark mixed ranges and tune batch size and concurrency under realistic load.

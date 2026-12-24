@@ -47,76 +47,63 @@ codemappings = {
 
 sensors = {}
 met_labels = []
-port = "13101"
+port = 13101
 
 class CustomCollector(object):
-    def __init__(self):
-        pass
-    
-    def node_labels(self, node):
-        session = client.Command()
-        path = '/nodes/{0}/attributes/current'.format(node)
-        node_labels = []
-        d = {}
-        for ent in session.read(path):
-            for attr in ent:
-                if attr.startswith('custom.labels.'):
-                     d.update({ attr[14:] : ent[attr]['value'] })
-        for label in met_labels:
-            node_labels.append(d.get(label,''))
-        return node_labels
-        
-    
+    def describe(self):
+        for sensor in sensors:
+            yield self.family(sensor)
+
+    def family(self, sensor):
+        spec = _sensorpath[sensor]
+        labels = ['node', 'state'] if sensor == 'health' else ['node']
+        return GaugeMetricFamily(spec['metric_name'], spec['help_msg'],
+                                 labels=labels + met_labels)
+
+    def node_labels(self, session, node):
+        values = {}
+        for entry in session.read('/nodes/{}/attributes/current'.format(node)):
+            for label in met_labels:
+                attr = entry.get('custom.labels.' + label, {})
+                values[label] = attr.get('value', values.get(label, ''))
+        return [str(values[label]) for label in met_labels]
+
     def collect(self):
-        metrics = {}
-        session = client.Command()  
+        session = client.Command()
+        label_session = client.Command() if met_labels else None
+        labels = {}
         for sensor, path in sensors.items():
+            family = self.family(sensor)
+            seen = set()
             for reading in session.read(path):
-                if sensor == 'health':
-                    continue
                 if 'error' in reading:
-                    sys.stderr.write('Error: {0}\n'.format(reading['error']))
-                if 'databynode' not in reading:
-                    continue
-                metrics[sensor] = GaugeMetricFamily(_sensorpath[sensor]['metric_name'], 
-                                            _sensorpath[sensor]['help_msg'], labels=['node'] + met_labels)
-                reading = reading['databynode']
-                for node in reading:
-                    if 'error' in reading[node]:
-                        sys.stderr.write('{0}: Error: {1}\n'.format(node, reading[node]['error']))
+                    print(sensor, reading['error'], file=sys.stderr)
+                for node, data in reading.get('databynode', {}).items():
+                    if node in seen:
                         continue
-                    if 'sensors' not in reading[node]:
-                        continue
-                    value = reading[node]['sensors'][0]['value']
-                    if not value:
-                        continue
-                    n_labels = []
-                    if met_labels:
-                        n_labels =  self.node_labels(node)
-                    metrics[sensor].add_metric([node] + n_labels, value)
-                    yield metrics[sensor]
-        if 'health' in sensors:
-            sensor = 'health'
-            for health in session.read(sensors['health']):
-                if 'error' in health:
-                    sys.stderr.write(health['error'] + '\n')
-                if 'databynode' not in health:
-                    continue
-                health = health['databynode']
-                metrics[sensor] = GaugeMetricFamily(_sensorpath[sensor]['metric_name'], 
-                                            _sensorpath[sensor]['help_msg'], labels=['node','state'] + met_labels)        
-                for node in health:
-                    if 'error' in health[node]:
-                        sys.stderr.write('{0}: Error: {1}\n'.format(node, health[node]['error']))
-                        metrics[sensor].add_metric([node, 'error'], 3)
-                    if 'health' in health[node]:
-                        state = health[node]['health']['value']
-                        value = codemappings[state]
-                        n_lables = []
-                        if met_labels:
-                            n_labels =  self.node_labels(node)
-                        metrics[sensor].add_metric([node, state] + n_labels, value)
-                        yield metrics[sensor]
+                    if 'error' in data:
+                        print(node, sensor, data['error'], file=sys.stderr)
+                    if sensor == 'health':
+                        if 'error' in data:
+                            state = 'error'
+                        elif 'health' in data:
+                            state = data['health'].get('value', 'unknown')
+                        else:
+                            continue
+                        value = codemappings.get(state, 3)
+                        keys = [node, state]
+                    else:
+                        if 'error' in data or not data.get('sensors'):
+                            continue
+                        value = data['sensors'][0].get('value')
+                        if value is None:
+                            continue
+                        keys = [node]
+                    if met_labels and node not in labels:
+                        labels[node] = self.node_labels(label_session, node)
+                    family.add_metric(keys + labels.get(node, []), value)
+                    seen.add(node)
+            yield family
 
 
 def parse_config_file(config, myname):
@@ -163,7 +150,7 @@ def main():
         with open(configfile, 'r') as file:
             config = yaml.safe_load(file)
     except OSError as e:
-        sys.stderr.write(e)
+        print(e, file=sys.stderr)
         sys.exit(1)
     
     parse_config_file(config, myname)

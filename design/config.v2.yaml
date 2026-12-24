@@ -1,0 +1,27 @@
+# v2 configuration. Replace the example groups with local Confluent ranges.
+version: 2
+port: 13101
+collective: false
+labels: [rack, nodetype]
+
+polling:
+  batch_size: 32
+  max_concurrent_requests: 2
+  request_timeout_seconds: 20
+  metadata_interval_seconds: 300
+
+health:
+  enabled: true             # Default even if this whole section is omitted
+  interval_seconds: 60
+  max_age_seconds: 180
+
+sensors:
+  interval_seconds: 30
+  max_age_seconds: 90
+  strategy: auto            # auto, targeted, category or full
+
+groups:
+  - name: compute
+    sensors: [inlet_temp, avg_cpu_temp, total_power, dc_energy]
+  - name: smms
+    sensors: []             # Health only

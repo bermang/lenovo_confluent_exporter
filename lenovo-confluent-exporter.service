@@ -1,0 +1,14 @@
+[Unit]
+Description=Lenovo Confluent hardware exporter v2
+After=confluent.service
+
+[Service]
+User=confluent
+ExecStart=/opt/lenovo-exporter/bin/lenovo-confluent-exporter -f /etc/confluent/exporter/config.v2.yaml --listen 127.0.0.1
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

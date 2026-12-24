@@ -1,0 +1,132 @@
+import asyncio
+import unittest
+from unittest.mock import patch
+
+from prometheus_client import CollectorRegistry, generate_latest
+
+from lenovo_exporter.config import resolve
+from lenovo_exporter.runtime import Exporter
+from lenovo_exporter.sensors import decode, plan
+from lenovo_exporter.transport import Pool
+
+
+class Fixture:
+    def __init__(self):
+        self.calls = []
+        self.records = {}
+
+    async def request(self, target, path, accept):
+        self.calls.append((target, path))
+        for node, data in self.records.get(path, []):
+            accept(node, data)
+        return True
+
+
+class RuntimeTests(unittest.IsolatedAsyncioTestCase):
+    def make(self, **kwargs):
+        self.pool = Fixture()
+        self.pool.records["attributes/current"] = [
+            ("n1", {"hardwaremanagement.method": {"value": "redfish"}}),
+            ("n1", {"collective.manager": {"value": "ctr01"}}),
+            ("n1", {"custom.labels.rack": {"value": "r1"}})]
+        cfg = resolve(dict({"version": 2, "groups": [{"name": "compute"}]}, **kwargs))
+        self.e = Exporter(cfg, self.pool)
+        self.registry = CollectorRegistry()
+        self.registry.register(self.e.snapshot)
+
+    def scrape(self):
+        return generate_latest(self.registry).decode()
+
+    async def test_health_split_and_expiry(self):
+        self.make(labels=["rack"])
+        await self.e.refresh()
+        self.pool.records["health/hardware"] = [
+            ("n1", {"health": {"value":"critical"}}), ("n1", {"sensors":[]})]
+        await self.e.cycle("health")
+        self.pool.records["health/hardware"] = [("n1", {"error": "timeout"})]
+        await self.e.cycle("health")
+        count = len(self.pool.calls)
+        self.assertIn('state="critical"} 2.0', self.scrape())
+        self.assertIn('collector="health",node="n1",rack="r1"} 0.0', self.scrape())
+        with patch("lenovo_exporter.snapshot.time.monotonic",
+                   return_value=self.e.snapshot.discovered + 181):
+            self.assertNotIn("confluent_hardware_health", self.scrape())
+        self.assertEqual(len(self.pool.calls), count)
+
+    async def test_ownership_and_overlap(self):
+        self.make(collective=True, groups=[dict(name="a", sensors=["cpu_power"]),
+                                          dict(name="b", sensors=["mem_power"], health=False)])
+        with patch("lenovo_exporter.transport.local_manager", return_value="ctr01"):
+            await self.e.refresh()
+            await self.e.cycle("sensors")
+            self.assertEqual(self.pool.calls.count(("n1","sensors/hardware/all/all")), 1)
+            self.assertTrue(self.e.snapshot.nodes["n1"]["health"])
+            self.pool.records["attributes/current"][1][1]["collective.manager"]["value"] = "other"
+            await self.e.refresh()
+            self.assertFalse(self.e.snapshot.nodes)
+            self.assertFalse(self.e.snapshot.records)
+
+    async def test_unsupported_and_zero(self):
+        self.make(groups=[dict(name="a", sensors=["dc_energy","total_power"], health=False)])
+        await self.e.refresh()
+        self.pool.records["sensors/hardware/normalized/total_power"] = [
+            ("n1", {"sensors":[{"name":"Total Power","value":0,"units":"W"}]})]
+        path = "sensors/hardware/energy/dc_energy"
+        self.pool.records[path] = [("n1", {"error":"missing","errorcode":404})]
+        for _ in range(2):
+            await self.e.cycle("sensors")
+        self.assertEqual(self.pool.calls.count(("n1", path)), 1)
+        self.assertIn('confluent_system_power_watts{node="n1"} 0.0', self.scrape())
+        self.assertIn('selector="dc_energy"', self.scrape())
+        self.assertNotIn("health", self.scrape())
+        self.pool.records["sensors/hardware/normalized/total_power"] = [
+            ("n1", {"sensors":[{"value":None}]})]
+        await self.e.cycle("sensors")
+        self.assertNotIn("confluent_system_power_watts", self.scrape())
+
+    async def test_legacy(self):
+        self.make(version=1,groups=[dict(name="c",sensors=["health","cpu_power"])])
+        await self.e.refresh()
+        self.pool.records["sensors/hardware/power/cpu_power"] = [
+            ("n1", {"sensors":[{"name":"CPU Power","value":42,"units":"W"}]})]
+        await self.e.cycle("sensors")
+        await self.e.cycle("health")
+        self.assertIn('health{node="n1",state="error"} 3.0',self.scrape())
+        self.assertIn('cpu_energy_watts{node="n1"} 42.0',self.scrape())
+
+    async def test_timeout_partial_and_reconnect(self):
+        clients = []
+
+        class Client:
+            def __init__(self):
+                clients.append(self)
+                self.connection = self
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
+            async def read(self, path):
+                yield {"databynode":{"n1":{"health":{"value":"ok"}}}}
+                if len(clients)==1:
+                    await asyncio.sleep(2)
+
+        pool = Pool(dict(request_timeout_seconds=0.03, max_concurrent_requests=1), Client)
+        got = []
+        for status in [False,True]:
+            self.assertEqual(await pool.request("n1,n2","health/hardware",
+                                                lambda n,d:got.append(n)),status)
+        self.assertEqual(got,["n1","n1"])
+        self.assertTrue(clients[0].closed)
+        pool.close()
+        self.assertTrue(clients[1].closed)
+
+    def test_planner_and_units(self):
+        self.assertEqual(set(plan("ipmi", {"cpu_power","total_power"}, "auto")),
+                         {"power/cpu_power","normalized/total_power"})
+        self.assertEqual(set(plan("redfish", {"psu_power","fan_speed"}, "category")),
+                         {"power/all","fans/all"})
+        self.assertIsNone(decode(dict(name="CPU1 DTS TMargin",value=-30,units="°C"),{"cpu_temp"}))
+        self.assertEqual(decode(dict(name="CPU Utilization",value=12,units="% "),{"utilization"})[2],0.12)
+        self.assertEqual(decode(dict(value=1,units="kWh"),{"dc_energy"},path="energy/dc_energy")[2],3600000)
+        self.assertIsNone(decode(dict(name="CPU Power",value=5,units="A"),{"cpu_power"}))
