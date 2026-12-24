@@ -6,7 +6,8 @@ import time
 
 from .sensors import decode, plan
 from .snapshot import Snapshot
-from .transport import Pool, discover
+from .transport import Pool
+from .discovery import Discovery
 
 CODES = {"ok": 0, "warning": 1, "critical": 2, "failed": 2, "unknown": 3}
 
@@ -15,15 +16,34 @@ class Exporter:
     def __init__(self, cfg, pool=None):
         self.cfg = cfg
         self.pool = pool or Pool(cfg["polling"])
-        self.snapshot = Snapshot(cfg)
+        self.snapshot = Snapshot(cfg, getattr(self.pool, "metrics", None))
+        self.discovery = Discovery(cfg, self.pool)
         self.legacy = cfg["version"] == 1
         self.unsupported = set()
 
-    async def refresh(self):
-        nodes = await discover(self.cfg, self.pool)
-        if nodes is not None:
+    async def refresh(self, ownership_only=False):
+        try:
+            nodes = await self.discovery.refresh(ownership_only)
+        except Exception:
+            if self.cfg["collective"]:
+                self.snapshot.membership({}, {"identity": False})
+            raise
+        if ownership_only:
+            self.unsupported = {(node, path) for node, path in self.unsupported
+                                if node in nodes and nodes[node] == self.snapshot.nodes.get(node)}
+        else:
             self.unsupported = set()
-        self.snapshot.membership(nodes)
+        self.snapshot.membership(nodes, self.discovery.status)
+
+    async def hardware(self, targets, path, accept):
+        target = self.discovery.target(",".join(targets))
+        return await self.pool.request(target, path, accept)
+
+    async def reap(self):
+        delay = min(30, self.cfg["polling"]["idle_timeout_seconds"])
+        while True:
+            await asyncio.sleep(delay)
+            self.pool.expire()
 
     async def health(self, batch):
         states = {}
@@ -37,7 +57,7 @@ class Exporter:
                 if isinstance(state, str):
                     states[node] = state.lower()
 
-        await self.pool.request(",".join(batch), "health/hardware", accept)
+        await self.hardware(batch, "health/hardware", accept)
         for node, member in batch.items():
             ok = node in states and node not in errors
             state = states.get(node)
@@ -96,7 +116,7 @@ class Exporter:
                             found[node].add(key)
                             values.setdefault(key, {})[series] = value
 
-            await self.pool.request(",".join(targets), "sensors/hardware/" + path, accept)
+            await self.hardware(targets, "sensors/hardware/" + path, accept)
             for node, keys in targets.items():
                 if node not in samples:
                     errors[node].update(keys)
@@ -111,7 +131,8 @@ class Exporter:
 
     async def cycle(self, kind, due=None):
         if kind == "metadata":
-            await self.refresh()
+            full = self.cfg["polling"]["metadata_interval_seconds"]
+            await self.refresh(ownership_only=bool(due and full not in due))
             return
         if not self.snapshot.current():
             return
@@ -150,11 +171,11 @@ class Exporter:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def periodic(self, kind, intervals, delay=0):
+    async def periodic(self, kind, intervals, initial_wait=False):
         # Coincident deadlines share a range request. Never run two cycles of
         # the same collector concurrently. A different overdue interval runs next.
-        start_at = time.monotonic() + delay
-        deadlines = dict.fromkeys(intervals, start_at)
+        start_at = time.monotonic()
+        deadlines = {p: start_at + (p if initial_wait else 0) for p in intervals}
         while True:
             await asyncio.sleep(max(0, min(deadlines.values()) - time.monotonic()))
             start = time.monotonic()
@@ -183,7 +204,12 @@ class Exporter:
                 if intervals:
                     tasks.append(asyncio.create_task(self.periodic(kind, intervals)))
             interval = self.cfg["polling"]["metadata_interval_seconds"]
-            tasks.append(asyncio.create_task(self.periodic("metadata", [interval], interval)))
+            periods = {interval}
+            if self.cfg["collective"]:
+                periods.add(self.cfg["polling"]["ownership_interval_seconds"])
+            tasks.append(asyncio.create_task(self.periodic("metadata", periods, initial_wait=True)))
+            if hasattr(self.pool, "expire"):
+                tasks.append(asyncio.create_task(self.reap()))
             await asyncio.gather(*tasks)
         finally:
             for task in tasks:

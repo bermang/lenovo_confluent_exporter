@@ -1,29 +1,32 @@
-"""One in-flight request per local Confluent connection."""
+"""Bounded pool of local Confluent clients and manager identity checks."""
 import asyncio
-from dataclasses import dataclass
 import logging
 from pathlib import Path
 import socket
+import time
 
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
-@dataclass(frozen=True)
-class Schedule:
-    interval: int
-    max_age: int
-    strategy: str = "auto"
-
-
-def assign(schedules, key, candidate):
-    # Earlier groups break ties. A faster group always wins for this key.
-    if key not in schedules or candidate.interval < schedules[key].interval:
-        schedules[key] = candidate
+from .config import valid_manager
 
 
 def local_manager():
     try:
-        return Path("/etc/confluent/cfg/myname").read_text().strip()
-    except OSError:
-        return socket.gethostname().split(".")[0]
+        name = Path("/etc/confluent/cfg/myname").read_text().strip()
+    except FileNotFoundError:
+        name = socket.gethostname().split(".")[0]
+        logging.warning("No Confluent myname file, using hostname %s", name)
+    if not valid_manager(name):
+        raise ValueError("Invalid local Confluent manager identity")
+    return name
+
+
+def owned(target, manager):
+    if manager is None:
+        return target
+    if not valid_manager(manager):
+        raise ValueError("Invalid collective manager")
+    return f"({target})@collective.manager=={manager}"
 
 
 class Pool:
@@ -33,8 +36,25 @@ class Pool:
             factory = lambda: Command(server="/var/run/confluent/api.sock")
         self.factory = factory
         self.timeout = settings["request_timeout_seconds"]
+        self.idle_timeout = settings.get("idle_timeout_seconds", 300)
         self.slots = asyncio.Semaphore(settings["max_concurrent_requests"])
         self.idle = []
+        self.metrics = CollectorRegistry()
+
+        def metric(cls, name, help_text):
+            return cls("confluent_client_" + name, help_text, registry=self.metrics)
+
+        self.active = metric(Gauge, "connections_active", "Pool slots currently in use")
+        self.available = metric(Gauge, "connections_idle", "Idle clients available for reuse")
+        self.created = metric(Counter, "connections_created", "Confluent client objects created")
+        self.waiting = metric(Gauge, "requests_waiting", "Requests waiting for a pool slot")
+        self.errors = metric(Counter, "connection_errors", "Failed transport attempts excluding timeouts")
+        self.timeouts = metric(Counter, "request_timeouts", "Requests exceeding the read deadline")
+        self.retries = metric(Counter, "retries", "Read retries after a broken connection")
+        self.duration = Histogram("confluent_client_request_duration_seconds",
+                                  "Request seconds after acquiring a slot, including retries",
+                                  registry=self.metrics, buckets=(.005,.01,.05,.1,.5,1,2,5,10,20,30,60))
+        self.queue_time = metric(Histogram, "queue_duration_seconds", "Seconds waiting for a pool slot")
 
     @staticmethod
     def dispose(client):
@@ -42,72 +62,74 @@ class Pool:
         if conn is not None:
             conn.close()
 
+    def expire(self):
+        cutoff = time.monotonic() - self.idle_timeout
+        while self.idle and self.idle[0][0] <= cutoff:
+            self.dispose(self.idle.pop(0)[1])
+        self.available.set(len(self.idle))
+
     def close(self):
-        for client in self.idle:
+        for _, client in self.idle:
             self.dispose(client)
         self.idle.clear()
+        self.available.set(0)
 
     async def request(self, target, path, accept):
-        async with self.slots:
-            client = self.idle.pop() if self.idle else self.factory()
+        with self.waiting.track_inprogress(), self.queue_time.time():
+            await self.slots.acquire()
+        try:
+            with self.active.track_inprogress(), self.duration.time():
+                return await asyncio.wait_for(self._read(target, path, accept), self.timeout)
+        except asyncio.TimeoutError:
+            self.timeouts.inc()
+            logging.warning("%s timed out", path)
+            return False
+        except Exception as exc:
+            logging.warning("%s failed (%s)", path, type(exc).__name__)
+            return False
+        finally:
+            self.slots.release()
 
-            async def consume():
-                ok = True
+    async def _read(self, target, path, accept):
+        self.expire()
+        for attempt in range(2):
+            client = None
+            received = False
+            ok = True
+            try:
+                if self.idle and not attempt:
+                    client = self.idle.pop()[1]
+                    self.available.dec()
+                else:
+                    client = self.factory()
+                    self.created.inc()
                 async for msg in client.read(f"/noderange/{target}/{path}"):
+                    received = True
                     if "error" in msg:
                         logging.warning("%s returned error %s", path, msg.get("errorcode"))
                         ok = False
+                    if path == "nodes/" and "item" in msg:
+                        accept(msg["item"]["href"].rstrip("/"), {})
                     for name, data in msg.get("databynode", {}).items():
                         accept(name, data)
+                self.idle.append((time.monotonic(), client))
+                self.available.inc()
+                client = None
                 return ok
-
-            try:
-                ok = await asyncio.wait_for(consume(), self.timeout)
-            except asyncio.CancelledError:
-                self.dispose(client)
+            except asyncio.TimeoutError:
                 raise
             except Exception as exc:
-                self.dispose(client)
-                logging.warning("%s failed (%s)", path, type(exc).__name__)
-                return False
-            self.idle.append(client)
-            return ok
-
-
-async def discover(cfg, pool):
-    members = {}
-    manager = local_manager() if cfg["collective"] else None
-    for group in cfg["groups"]:
-        if not group["health"] and not group["sensors"]:
-            continue
-        attrs = {}
-        failed = False
-
-        def accept(name, data):
-            nonlocal failed
-            if "error" in data:
-                failed = True
-                return
-            row = attrs.setdefault(name, {})
-            for key, value in data.items():
-                if key in ("hardwaremanagement.method", "collective.manager") or key.startswith("custom.labels."):
-                    if isinstance(value, dict):
-                        row[key] = value.get("value")
-
-        if not await pool.request(group["name"], "attributes/current", accept) or failed:
-            return None
-        for name, row in attrs.items():
-            if manager is not None and row.get("collective.manager") != manager:
-                continue
-            labels = tuple("" if v is None else str(v)
-                           for v in (row.get("custom.labels." + key) for key in cfg["labels"]))
-            member = members.setdefault(name, dict(method=row.get("hardwaremanagement.method"),
-                                                  labels=labels, sensors={}, health=None))
-            policy = Schedule(group["interval_seconds"], group["max_age_seconds"], group["strategy"])
-            for key in group["sensors"]:
-                assign(member["sensors"], key, policy)
-            if group["health"]:
-                policy = Schedule(group["health_interval_seconds"], group["health_max_age_seconds"])
-                if not member["health"] or policy.interval < member["health"].interval:
-                    member["health"] = policy
-    return members
+                # Confluent 4.0.4 raises a plain Exception on a short TLV read.
+                broken = isinstance(exc, (ConnectionError, EOFError)) or (
+                    type(exc) is Exception and str(exc) == "Error reading data")
+                if not broken:
+                    if isinstance(exc, OSError):
+                        self.errors.inc()
+                    raise
+                self.errors.inc()
+                if received or attempt:
+                    raise
+                self.retries.inc()
+            finally:
+                if client is not None:
+                    self.dispose(client)

@@ -38,6 +38,7 @@ class Config(TypedDict):
     version: int
     port: int
     collective: bool
+    manager: str | None
     labels: list[str]
     polling: dict[str, int]
     sensors: SensorSettings
@@ -113,6 +114,10 @@ def timing(source, base, path, prefix=""):
     return interval, age
 
 
+def valid_manager(name):
+    return re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name) is not None
+
+
 def resolve(data) -> Config:
     fields(data, "version groups port collective labels polling sensors health profiles".split(), "root")
     version = data.get("version", 1)
@@ -122,6 +127,16 @@ def resolve(data) -> Config:
     result = dict(version=version, port=data.get("port", 13101),
                   collective=data.get("collective", False), groups=[])
     check(type(result["port"]) is int and 1 <= result["port"] <= 65535, "Invalid port" + location(data, "port"))
+    result["manager"] = None
+    if version == 2 and isinstance(result["collective"], dict):
+        section = result["collective"]
+        fields(section, ("enabled", "manager"), "collective")
+        result["collective"] = section.get("enabled", True)
+        if "manager" in section:
+            name = section["manager"]
+            check(isinstance(name, str) and valid_manager(name),
+                  "Invalid collective.manager" + location(section, "manager"))
+            result["manager"] = name
     check(type(result["collective"]) is bool, "collective must be boolean" + location(data, "collective"))
     result["labels"] = unique(data.get("labels", []), "labels")
     for label in result["labels"]:
@@ -129,7 +144,8 @@ def resolve(data) -> Config:
               and not label.startswith("__") and label not in RESERVED, f"Invalid label {label}" + location(data, "labels"))
 
     polling = dict(batch_size=32, max_concurrent_requests=2,
-                   request_timeout_seconds=20, metadata_interval_seconds=300)
+                   request_timeout_seconds=20, metadata_interval_seconds=300,
+                   ownership_interval_seconds=60, idle_timeout_seconds=300)
     overrides = data.get("polling", {})
     fields(overrides, polling, "polling")
     for key, value in overrides.items():

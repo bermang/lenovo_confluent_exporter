@@ -1,7 +1,11 @@
 # v2 configuration. Replace the example groups with local Confluent ranges.
 version: 2
 port: 13101
-collective: false
+collective: false          # Set true on collective members to exclude unassigned nodes
+# Optional explicit manager instead of automatic detection:
+# collective:
+#   enabled: true
+#   manager: ctr01
 labels: [rack, nodetype]
 
 polling:
@@ -9,6 +13,8 @@ polling:
   max_concurrent_requests: 2
   request_timeout_seconds: 20
   metadata_interval_seconds: 300
+  ownership_interval_seconds: 60  # Collective only
+  idle_timeout_seconds: 300       # Expire unused connections
 
 health:
   enabled: true             # Default even if this whole section is omitted

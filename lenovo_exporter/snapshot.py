@@ -7,7 +7,9 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
 
 class Snapshot:
-    def __init__(self, cfg):
+    def __init__(self, cfg, metrics=None):
+        self.metrics = metrics
+        self.groups = {}
         self.cfg = cfg
         self.lock = Lock()
         self.nodes = {}
@@ -18,9 +20,10 @@ class Snapshot:
         self.discovered = None
         self.unknown = 0
 
-    def membership(self, nodes):
+    def membership(self, nodes, status=None):
         with self.lock:
-            self.discovery_ok = nodes is not None
+            self.groups = dict(status or {})
+            self.discovery_ok = nodes is not None and all(self.groups.values())
             if nodes is None:
                 return
             self.discovered = time.monotonic()
@@ -68,6 +71,7 @@ class Snapshot:
             overruns = self.overruns.copy()
             discovery_ok = self.discovery_ok and self.current()
             unknown = self.unknown
+            groups = self.groups
         families = {}
 
         def emit(name, labels, value, counter=False):
@@ -77,6 +81,10 @@ class Snapshot:
             families[name].add_metric(list(labels.values()), value)
 
         emit("confluent_discovery_success", {}, int(discovery_ok))
+        if self.metrics is not None:
+            yield from self.metrics.collect()
+        for name, ok in groups.items():
+            emit("confluent_group_discovery_success", {"group": name}, int(ok))
         emit("confluent_managed_nodes", {}, len(nodes))
         if self.cfg["health"]["enabled"] and any(g["health"] for g in self.cfg["groups"]):
             emit("confluent_unknown_health_states", {}, unknown, True)

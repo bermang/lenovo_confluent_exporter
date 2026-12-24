@@ -59,7 +59,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         with patch("lenovo_exporter.transport.local_manager", return_value="ctr01"):
             await self.e.refresh()
             await self.e.cycle("sensors")
-            self.assertEqual(self.pool.calls.count(("n1","sensors/hardware/all/all")), 1)
+            self.assertEqual(self.pool.calls.count(("(n1)@collective.manager==ctr01","sensors/hardware/all/all")), 1)
             self.assertTrue(self.e.snapshot.nodes["n1"]["health"])
             self.pool.records["attributes/current"][1][1]["collective.manager"]["value"] = "other"
             await self.e.refresh()

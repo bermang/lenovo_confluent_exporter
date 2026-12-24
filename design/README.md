@@ -2,8 +2,7 @@
 
 Status — v2 alpha implemented in [lenovo_exporter](../lenovo_exporter). The original single-file script accepts only v1 YAML.
 The scheduler currently bounds simultaneous batches and starts the next batch when a worker is free.
-It does not yet distribute batches evenly across the interval. Collective ownership is checked locally
-against bulk metadata on refresh. Missing assignments are excluded in collective mode.
+It does not yet distribute batches evenly across the interval. When collective mode is enabled, Confluent filters each range by manager and the exporter also checks ownership in metadata. Missing assignments are excluded.
 
 ## Start with health
 
@@ -58,10 +57,31 @@ See [the mixed interval example](config.intervals.yaml). Check the effective gro
 - Each collector uses monotonic deadlines. Selectors due together can share a request. A bulk response may contain extra readings, but only due selectors update their timestamps. Long requests can delay another deadline in the same collector. Missed repeats are coalesced. Hardware caches may outlive a short polling interval.
 - The success gauge stays at zero until failed selectors recover. The last success timestamp records a successful poll of the due set with no pending failures. It does not measure the age of every sensor.
 
+## Collective ownership and connection settings
+
+```yaml
+version: 2
+collective: true
+polling:
+  ownership_interval_seconds: 60
+  metadata_interval_seconds: 300
+  idle_timeout_seconds: 300
+groups:
+  - name: compute
+    sensors: [total_power, inlet_temp]
+```
+
+- The default is standalone mode. The existing boolean collective switch works with both config versions. In v2, use `collective: {enabled: true, manager: ctr01}` to specify a manager explicitly. Otherwise read /etc/confluent/cfg/myname. Only a missing file permits the short hostname fallback, with a warning. Empty, malformed or unreadable identities prevent collection. The name must match the Confluent attribute exactly.
+- In collective mode every discovery, health and sensor range uses `(<range>)@collective.manager==<manager>`. Parentheses apply the intersection to the entire expression. No unfiltered retry occurs. Unassigned nodes are excluded. An empty local assignment produces a warning, a zero managed node gauge and no hardware samples.
+- Full refresh reads attributes/current per group. Between full refreshes, ownership checks read only nodes/ and request metadata for newly owned nodes. Coincident deadlines run one full refresh. Existing series disappear at the next successful reconciliation or earlier sample expiry. A hardware request is filtered again even if cached membership is older. New members start on their next scheduled poll.
+- Failures are tracked independently in confluent_group_discovery_success{group}. An unsuccessful collective lookup drops the affected group until ownership can be confirmed. In standalone mode a failed refresh can reuse a group's last good metadata for up to two metadata periods. Other groups continue. A partial discovery sets confluent_discovery_success to zero.
+- Positive integer seconds are required. The request timeout covers one read including at most one reconnect after a broken connection before the first response. Timeouts, partial responses and application errors are never replayed. Expired idle clients are closed before reuse and by a periodic cleanup task.
+- Under the confluent_client_ prefix, use connections_active, connections_idle and requests_waiting for concurrency. The queue_duration_seconds and request_duration_seconds histograms separate waiting from service time. Watch connections_created_total, retries_total, request_timeouts_total and connection_errors_total for churn. No node or range labels are added to pool metrics.
+
 ## Runtime boundaries
 
-1. **Configuration and membership.** Load once at startup. Resolve group names through Confluent using bulk attributes/current reads. In collective mode, filter returned members by local collective.manager before scheduling. Keep only membership, method, ownership and requested custom.labels.* values. Refresh every 300 s. Remove departed nodes immediately on successful refresh. Retain the last membership on failure for at most two refresh intervals, then expire it and report failure.
-2. **Planner.** Union sensor selections per node. Include a node in health when any matching group requests it and global health is enabled. Poll once per node per path per cycle. Never use group as a label. Group work by method and requested paths. Keep nodes with unknown methods eligible for health and report explicit failures.
+1. **Configuration and membership.** Load once at startup. Resolve group names through Confluent using bulk attributes/current reads. In collective mode, filter returned members by local collective.manager before scheduling. Keep only membership, method, ownership and requested custom.labels.* values. Refresh every 300 s. Remove departed nodes immediately on successful refresh. Apply the per-group failure policy above.
+2. **Planner.** Union sensor selections per node. Include a node in health when any matching group requests it and global health is enabled. Poll once per node per path per cycle. Keep group labels off hardware series. Group work by method and requested paths. Keep nodes with unknown methods eligible for health and report explicit failures.
 3. **Transport.** Use confluent.asynclient.Command over the local socket. Start with batches of 32 nodes and two concurrent requests total. Confluent already fans out by node. One active response stream per connection. Consume through completion, discard the connection on timeout or cancellation. Use a 20 s deadline per range request. Retain valid responses from other nodes when one fails.
 4. **Scheduler.** Independent monotonic clocks for health and sensors. Start health immediately. Start the health task first and limit pending batches per collector. Coalesce missed ticks, avoid overlapping work for the same node and collector, and report overruns. Retry on the next cycle. The defaults are initial tuning choices, not fleet capacity estimates.
 5. **Snapshots.** Publish immutable per-node updates per collector as responses complete. Retain timestamps per reading so partial updates cannot refresh missing values. Serve /metrics on port 13101 from memory. Prometheus and the OpenTelemetry Prometheus receiver share this endpoint. Scrapes never initiate Confluent calls.
