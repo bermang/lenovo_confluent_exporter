@@ -3,19 +3,30 @@
 # Start by setting the group name below to a Confluent group or node range.
 # Active settings show the v2 defaults. Commented options are examples.
 # Check your edits before restarting the service.
-#   lenovo-confluent-exporter --check-config -f /etc/confluent/exporter/config.v2.yaml
+#   /opt/lenovo-exporter/bin/lenovo-confluent-exporter --check-config -f /etc/confluent/exporter/config.v2.yaml
+
+# ======================================================================
+# Basic configuration
+# ======================================================================
 
 # Required configuration format. Use the standalone v1 exporter for old files.
 version: 2
 
-# HTTP endpoint. Use the manager's management IP for remote scraping.
+# HTTP endpoint for /metrics
+# Run the exporter on the Confluent manager. This address controls which
+# local interface accepts scrapes. Confluent uses the local API socket.
+#
+# "127.0.0.1"    Local scrapers only (default)
+# "192.0.2.10"   Management interface (replace with the manager's IP)
+# "0.0.0.0"      All IPv4 interfaces
 # Restrict access to trusted scrapers. HTTP has no authentication or TLS.
-listen: "127.0.0.1"            # Local access only
+listen: "127.0.0.1"
 port: 13101                    # HTTP port for /metrics
 
-# Node discovery
+# Confluent collective
 # false monitors all nodes in the configured groups.
-# true uses the local Confluent manager and excludes unassigned nodes.
+# true monitors only nodes assigned to this manager by collective.manager.
+# Run one exporter per manager. Unassigned nodes are excluded.
 collective: false
 
 # Optional Prometheus labels
@@ -86,12 +97,19 @@ groups:
   # - name: smms
   #   sensors: []
 
-# IPMI and Redfish
-# auto handles mixed groups. It favors targeted reads on IPMI and a full
-# Redfish sweep for multiple raw selectors. Normalized readings stay separate
-# except when an existing Redfish bulk read supplies a usable inlet value.
-# targeted uses named paths where available, category reads a sensor category,
-# and full reads all raw sensors. The selection still controls what is exported.
+# ======================================================================
+# Advanced configuration
+# ======================================================================
+
+# Collection strategies for IPMI and Redfish
+# auto      - Choose per node. Recommended for mixed groups.
+# targeted  - Request individual sensors where available.
+# category  - Request readings by sensor category.
+# full      - Request all raw sensors in one bulk read.
+#
+# The strategy controls retrieval. Only selected readings are exported.
+# Normalized readings can require separate requests even with full.
+# Set sensors.strategy above or override strategy in a group.
 #
 # To set different strategies, replace the active group above with these two
 # entries under groups. Use real ranges. Confluent determines each node's method.
@@ -127,8 +145,10 @@ polling:
   #     batch_size: 25
   #     max_concurrent_requests: 1
 
-# Optional reusable sensor lists
-# Enable this block and reference electrical under a group's profiles.
+# Reusable sensor profiles
+# Uncomment both lines below and the profiles line in the compute group.
+# Profiles add to explicit sensors and categories. Duplicates are removed.
+# With profiles alone, only the sensors in those profiles are selected.
 # profiles:
 #   electrical: [total_power, cpu_power, mem_power, psu_power]
 

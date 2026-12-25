@@ -110,7 +110,31 @@ groups:
 
 See [categories and custom sensors](docs/config.categories.yaml), [profiles and intervals](docs/config.intervals.yaml) and the [IPMI and Redfish comparison](docs/benchmarks/strategies.md).
 
+### Reusable sensor profiles
+
+Define a sensor list once under `profiles` and reuse it across groups. This example gives both groups the same three core readings. The GPU group adds CPU power and fan speed and polls every 15 seconds.
+
+```yaml
+version: 2
+
+profiles:
+  core: [total_power, inlet_temp, avg_cpu_temp]
+
+groups:
+  - name: compute
+    profiles: [core]
+
+  - name: gpu
+    profiles: [core]
+    sensors: [cpu_power, fan_speed]
+    interval_seconds: 15
+```
+
+The exporter combines profiles, explicit sensors and categories, removing duplicates. The three default sensors apply only when a group omits all three selection keys (`profiles`, `sensors` and `collect`). Health runs independently.
+
 ### Listening address
+
+The exporter must run on the Confluent manager because it connects through the local API socket. Prometheus or the OpenTelemetry Collector can run elsewhere. The `listen` setting controls only the HTTP endpoint for scrapers.
 
 The default `127.0.0.1` allows local scrapes only. For a remote scraper, set `listen` to the manager's management IP and update the scrape target to match. For example, if the manager owns `192.0.2.10`, use these top-level settings.
 
