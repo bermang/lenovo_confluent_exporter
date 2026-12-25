@@ -47,6 +47,17 @@ class SchedulerTests(unittest.TestCase):
         by_rack = ordered(nodes, config(distribution="rack"))
         self.assertEqual(len({nodes[n]["labels"] for n in by_rack[:4]}), 4)
 
+    def test_small_installation_first_read(self):
+        nodes = members(6)
+        for node in list(nodes.values())[3:]:
+            node["method"] = "redfish"
+        lanes = dict(build(config(), nodes, 10))
+        self.assertEqual(lanes["health","ipmi"][0].next(), 10)
+        for jobs in lanes.values():
+            self.assertLess(jobs[0].next(), 11)
+        explicit = dict(build(config(startup_spread_seconds=12), nodes, 10))
+        self.assertEqual(explicit["sensors","redfish"][0].next(), 19)
+
     def test_preserve_coincidence_and_skip(self):
         nodes = members()
         for member in nodes.values():

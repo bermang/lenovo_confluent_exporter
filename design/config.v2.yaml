@@ -11,7 +11,7 @@ labels: [rack, nodetype]
 polling:
   scheduling: distributed       # cycle also available
   distribution: hash            # sorted or rack (requires rack label)
-  # startup_spread_seconds: 15  # Omit to spread across the full interval
+  # startup_spread_seconds: 15  # Default 1s for single-batch lanes, full intervals otherwise
   # max_requests_per_second: 8  # Optional global request pacing
   # methods:
   #   redfish:

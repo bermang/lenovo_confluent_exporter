@@ -5,7 +5,7 @@ import logging
 import time
 
 from .snapshot import Snapshot
-from .scheduler import Dispatcher, method_of, options, ordered
+from .scheduler import Dispatcher, batches_for, method_of
 from .admission import method_context
 from .transport import Pool
 from .discovery import Discovery
@@ -159,12 +159,8 @@ class Exporter:
             policies = [member["health"]] if kind == "health" else member["sensors"].values()
             if any(p and (due is None or p.interval in due) for p in policies):
                 grouped[method_of(member)][node] = member
-        batches = []
-        for method, group in grouped.items():
-            size, _ = options(self.cfg, method)
-            names = ordered(group, self.cfg)
-            for offset in range(0, len(names), size):
-                batches.append({n: group[n] for n in names[offset:offset+size]})
+        batches = [batch for method, members in grouped.items()
+                   for batch in batches_for(self.cfg, method, members)]
 
         # Limit queue depth so a large sensor sweep cannot monopolize the pool.
         pending = iter(batches)

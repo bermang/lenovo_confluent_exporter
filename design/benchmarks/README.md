@@ -30,3 +30,5 @@ V2 defaults to distributed scheduling with stable hash ordering. Cycle remains a
 Pool admission favors queued hardware health. After three preferred grants, eligible ordinary work gets a turn. Active requests finish normally. Per-method limits share the global ceiling. max_requests_per_second spaces logical request starts across the pool including discovery. Retries use the same permit. Monitor scheduler lag, missed deadlines and pool wait time before raising concurrency.
 
 See also [live IPMI and Redfish validation](live.md).
+
+[Four sensor strategies and 2,000-node range sizing](strategies.md) covers the new single-batch startup behavior.

@@ -44,6 +44,14 @@ def options(cfg, method):
     return size, min(limit, override.get("max_concurrent_requests", limit))
 
 
+def batches_for(cfg, method, members):
+    """Use the same ordering and method limits for either scheduler."""
+    size, _ = options(cfg, method)
+    names = ordered(members, cfg)
+    return [{n: members[n] for n in names[i:i + size]}
+            for i in range(0, len(names), size)]
+
+
 @dataclass
 class Job:
     batch: dict
@@ -75,40 +83,36 @@ def build(cfg, nodes, epoch):
     lanes = defaultdict(list)
     spread = cfg["polling"]["startup_spread_seconds"]
     for (kind, method, periods), members in sorted(groups.items()):
-        size, _ = options(cfg, method)
-        names = ordered(members, cfg)
-        count = math.ceil(len(names) / size)
-        for offset in range(0, len(names), size):
-            batch = {name: members[name] for name in names[offset:offset+size]}
-            lanes[kind, method].append((batch, periods, offset // size, count))
+        batches = batches_for(cfg, method, members)
+        lanes[kind, method].append((periods, batches))
+
+    # A single batch per lane has no backlog to smooth. Keep health
+    # first, but avoid waiting half a polling interval for first readings.
+    if spread is None and all(len(groups) == 1 and len(groups[0][1]) == 1
+                              for groups in lanes.values()):
+        spread = 1
 
     for kind in ("health", "sensors"):
         keys = [key for key in lanes if key[0] == kind]
         for rank, key in enumerate(keys):
-            batches = lanes[key]
-            # Interleave methods and stagger sensor starts behind health.
+            cohorts = lanes[key]
             shift = (rank + (0.5 if kind == "sensors" else 0)) / len(keys)
             jobs = []
-            # Give every interval combination its own full window. Offset
-            # small cohorts so singleton groups do not all fire at startup.
-            cohorts = sum(i == 0 for _, _, i, _ in batches)
-            cohort = -1
-            for batch, periods, i, count in batches:
-                if i == 0:
-                    cohort += 1
-                fraction = (i + (cohort + shift) / cohorts) / count
-                shortest = periods[0]
-                deadlines = {}
-                for period in periods:
-                    window = min(period, spread or period)
-                    # Align multiples to a common fast tick, preserving consolidation.
-                    if period % shortest == 0 and window >= shortest:
-                        slots = max(1, int(window // shortest))
-                        phase = (i % slots + fraction) * shortest
-                    else:
-                        phase = fraction * window
-                    deadlines[period] = epoch + phase
-                jobs.append(Job(batch, deadlines))
+            for cohort, (periods, batches) in enumerate(cohorts):
+                offset = (cohort + shift) / len(cohorts)
+                for i, batch in enumerate(batches):
+                    fraction = (i + offset) / len(batches)
+                    deadlines = {}
+                    for period in periods:
+                        window = min(period, spread or period)
+                        shortest = periods[0]
+                        # Align slower multiples with a fast tick to combine reads.
+                        if period % shortest == 0 and window >= shortest:
+                            phase = (i % (window // shortest) + fraction) * shortest
+                        else:
+                            phase = fraction * window
+                        deadlines[period] = epoch + phase
+                    jobs.append(Job(batch, deadlines))
             yield key, jobs
 
 
@@ -138,7 +142,6 @@ class Dispatcher:
         self.exporter = exporter
         self.stats = Stats(exporter.snapshot.metrics)
         self.changed = asyncio.Event()
-        self.epoch = None
 
     async def execute(self, key, job, due):
         loop = asyncio.get_running_loop()
@@ -217,13 +220,12 @@ class Dispatcher:
 
     async def run(self):
         loop = asyncio.get_running_loop()
-        self.epoch = loop.time()
         previous = {}
         while True:
             self.changed.clear()
             if not previous:
-                self.epoch = loop.time()
-            lanes = list(build(self.exporter.cfg, self.exporter.snapshot.nodes, self.epoch))
+                epoch = loop.time()
+            lanes = list(build(self.exporter.cfg, self.exporter.snapshot.nodes, epoch))
             now = loop.time()
             for key, jobs in lanes:
                 for job in jobs:
