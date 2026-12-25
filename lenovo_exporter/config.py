@@ -1,6 +1,7 @@
 """Validate configuration and resolve v2 defaults."""
 
 import re
+from ipaddress import ip_address
 from typing import TypedDict
 
 import yaml
@@ -33,6 +34,7 @@ class HealthSettings(TypedDict):
 
 class Config(TypedDict):
     version: int
+    listen: str
     port: int
     collective: bool
     labels: list[str]
@@ -110,12 +112,19 @@ def valid_manager(name):
 
 
 def resolve(data) -> Config:
-    fields(data, "version groups port collective labels polling sensors health profiles custom_sensors".split(), "root")
+    fields(data, "version groups listen port collective labels polling sensors health profiles custom_sensors".split(), "root")
     version = data.get("version")
     check(type(version) is int and version == 2,
           "This exporter requires version: 2. For old configurations use the standalone "
           "exporter in v1/ or follow docs/migration.md." + location(data, "version"))
-    result = dict(version=version, port=data.get("port", 13101),
+    listen = data.get("listen", "127.0.0.1")
+    try:
+        if not isinstance(listen, str):
+            raise ValueError
+        ip_address(listen)
+    except ValueError:
+        raise ValueError("listen must be an IPv4 or IPv6 address" + location(data, "listen")) from None
+    result = dict(version=version, listen=listen, port=data.get("port", 13101),
                   collective=data.get("collective", False), groups=[])
     check(type(result["port"]) is int and 1 <= result["port"] <= 65535, "Invalid port" + location(data, "port"))
     check(type(result["collective"]) is bool, "Use collective: true or collective: false. The local manager is detected automatically." + location(data, "collective"))

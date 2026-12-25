@@ -74,6 +74,8 @@ This example keeps the defaults for `compute` and adds CPU power and fan speeds 
 
 ```yaml
 version: 2
+listen: "127.0.0.1"
+port: 13101
 collective: false
 
 labels:
@@ -107,6 +109,19 @@ groups:
 - Set `collective: true` to monitor only nodes assigned to the local manager. The exporter excludes unassigned nodes and checks ownership every 60 seconds.
 
 See [categories and custom sensors](docs/config.categories.yaml), [profiles and intervals](docs/config.intervals.yaml) and the [IPMI and Redfish comparison](docs/benchmarks/strategies.md).
+
+### Listening address
+
+The default `127.0.0.1` allows local scrapes only. For a remote scraper, set `listen` to the manager's management IP and update the scrape target to match. For example, if the manager owns `192.0.2.10`, use these top-level settings.
+
+```yaml
+listen: "192.0.2.10"
+port: 13101
+```
+
+Use an IPv4 or IPv6 address. The endpoint serves plain HTTP without authentication. Restrict access to trusted scrapers.
+
+An explicit `--listen` overrides YAML. The supplied [systemd unit](lenovo-confluent-exporter.service) leaves the address to YAML. If your existing unit pins the address, install the updated unit and run `systemctl daemon-reload`. Restart the exporter after changes.
 
 ### Optional node labels
 
@@ -149,7 +164,7 @@ Use `--detailed-metrics` for latency histograms and scheduler diagnostics. See [
 
 ## Prometheus
 
-The [systemd unit](lenovo-confluent-exporter.service) listens on loopback. For Prometheus on the same host, merge these entries into `prometheus.yml`.
+For Prometheus on the same host, merge these entries into `prometheus.yml`.
 
 ```yaml
 scrape_configs:
@@ -162,9 +177,11 @@ rule_files:
   - confluent.rules.yml
 ```
 
-For remote scraping, change `--listen` in the service to a management address, reload systemd, restart the exporter and update the target. The endpoint serves plain HTTP without authentication. Restrict access to trusted scrapers.
+For the remote example above, use `targets: ["192.0.2.10:13101"]`.
 
 Save the following as `confluent.rules.yml` alongside `prometheus.yml`, then validate and reload Prometheus. The first alert detects an unreachable exporter. The second detects persistent collection failures even when the exporter responds.
+
+The remaining alerts use the hardware state reported by Confluent. Warnings and unknown states must persist for five minutes. Critical or failed hardware triggers an alert on the next rule evaluation. Unknown has its own rule because code 3 does not mean critical.
 
 ```yaml
 groups:
@@ -176,6 +193,23 @@ groups:
       - alert: ConfluentCollectionFailed
         expr: confluent_collection_failed{job="lenovo-confluent"} == 1
         for: 2m
+
+      - alert: ConfluentHardwareWarning
+        expr: confluent_hardware_health{job="lenovo-confluent"} == 1
+        for: 5m
+        labels:
+          severity: warning
+
+      - alert: ConfluentHardwareCritical
+        expr: confluent_hardware_health{job="lenovo-confluent"} == 2
+        labels:
+          severity: critical
+
+      - alert: ConfluentHardwareUnknown
+        expr: confluent_hardware_health{job="lenovo-confluent"} == 3
+        for: 5m
+        labels:
+          severity: warning
 ```
 
 ## OpenTelemetry

@@ -37,7 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description="Lenovo Confluent exporter")
     parser.add_argument("--version", action="version", version="%(prog)s " + package_version())
     parser.add_argument("-f", "--configfile", default="/etc/confluent/exporter/config.v2.yaml")
-    parser.add_argument("--listen", help="Bind address (v2 defaults to 127.0.0.1)")
+    parser.add_argument("--listen", help="Override the YAML listen address")
     parser.add_argument("--detailed-metrics", action="store_true",
                         help="Include latency histograms and per-method scheduler statistics")
     mode = parser.add_mutually_exclusive_group()
@@ -60,7 +60,7 @@ def main():
         raise SystemExit(0 if asyncio.run(diagnose(cfg)) else 1)
     exporter = Exporter(cfg)
     registry = registry_for(exporter, detailed=args.detailed_metrics)
-    address = args.listen or "127.0.0.1"
+    address = args.listen or cfg["listen"]
     server, thread = start_http_server(cfg["port"], addr=address, registry=registry)
     logging.info("Exporter %s serving %s:%s/metrics, config=%s, groups=%d, collective=%s",
                  package_version(), address, server.server_port, args.configfile,

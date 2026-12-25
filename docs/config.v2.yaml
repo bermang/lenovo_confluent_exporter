@@ -7,6 +7,10 @@
 
 # Required configuration format. Use the standalone v1 exporter for old files.
 version: 2
+
+# HTTP endpoint. Use the manager's management IP for remote scraping.
+# Restrict access to trusted scrapers. HTTP has no authentication or TLS.
+listen: "127.0.0.1"            # Local access only
 port: 13101                    # HTTP port for /metrics
 
 # Node discovery
