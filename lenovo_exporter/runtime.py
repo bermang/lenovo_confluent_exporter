@@ -176,7 +176,7 @@ class Exporter:
                 if failed:
                     # Do not serve old measurements while other paths await a reply.
                     self.snapshot.update(node, batch[node], "sensors", False, {},
-                                         attempted=failed, errors=failed)
+                                         attempted=failed, errors=failed, final=False)
                     continue
                 for key in keys:
                     updates[node][key] = time.monotonic(), samples[node].get(key, {})

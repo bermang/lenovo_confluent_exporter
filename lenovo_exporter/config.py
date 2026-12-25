@@ -164,7 +164,7 @@ def resolve(data) -> Config:
     result["polling"] = polling
 
     for section, default_interval, option, default_value in (
-        ("sensors", 30, "strategy", "auto"), ("health", 60, "enabled", True)
+        ("sensors", 60, "strategy", "auto"), ("health", 60, "enabled", True)
     ):
         raw = data.get(section, {})
         fields(raw, (option, "interval_seconds"), section)

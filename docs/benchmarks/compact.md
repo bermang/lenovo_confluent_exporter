@@ -10,6 +10,8 @@ Three temporary loopback HTTP servers ran sequentially on the same three IPMI an
 
 The full hardware series sets matched after the two metric renames and dropping empty labels. Values were sampled at different times. Minimal included six health, six system power, six inlet and five CPU average readings. All 12 failure gauges and all 12 timeout gauges showed zero in both compact captures. These are observations of this hardware and configuration, not fixed series counts.
 
+These captures predate the two cumulative failure counters, which add two series per active node and collector.
+
 ## Migration from the previous metrics schema
 
 - A v2 group with no explicit selection now gets three core sensors. Add `sensors: []` to preserve health-only operation. See the [catalog](../sensors.md).

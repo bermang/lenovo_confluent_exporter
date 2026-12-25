@@ -38,13 +38,16 @@ class PrometheusCollector:
         columns = [(i, label) for i, label in enumerate(self.cfg["labels"])
                    if any(m["labels"][i] for m in nodes.values())]
         expired = {}
-        for (node, kind), (ok, last, paths, _, failures) in view.records.items():
+        for (node, kind), row in view.records.items():
+            ok, last, paths, _, failures, failure_count, timeout_count = row
             expired.setdefault(kind, 0)
             labels = dict(node=node)
             labels.update((key, nodes[node]["labels"][i]) for i, key in columns)
             target = dict(labels, collector=kind)
             emit("confluent_collection_failed", target, int(not ok))
             emit("confluent_collection_timeout", target, int("timeout" in failures.values()))
+            emit("confluent_collection_failures", target, failure_count, True)
+            emit("confluent_collection_timeouts", target, timeout_count, True)
             for reason in sorted(set(failures.values())):
                 emit("confluent_collection_failure_reason", dict(target, reason=reason), 1)
             if last is not None:

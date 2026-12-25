@@ -63,7 +63,7 @@ class Snapshot:
                 2 * self.cfg["polling"]["discovery_interval_seconds"])
 
     def update(self, node, member, kind, ok, paths, missing=(), unknown=False,
-               attempted=(), errors=()):
+               attempted=(), errors=(), final=True):
         # Each completed selector replaces its previous series, even when explicitly empty.
         changes = []
         with self.lock:
@@ -71,7 +71,14 @@ class Snapshot:
                 return
             self.unknown += int(unknown)
             key = (node, kind)
-            _, last, previous, history, failed = self.records.get(key, (False, None, {}, {}, {}))
+            _, last, previous, history, failed, failure_count, timeout_count = self.records.get(
+                key, (False, None, {}, {}, {}, 0, 0))
+            # Path failures invalidate readings immediately. Count only the final
+            # result of this poll, before merging outstanding errors from older polls.
+            if final and not ok:
+                failure_count += 1
+                if errors and "timeout" in errors.values():
+                    timeout_count += 1
             # Only re-polled selectors can clear their previous failure.
             if kind == "health":
                 attempted = ("health",)
@@ -96,7 +103,8 @@ class Snapshot:
                         changes.append((selector, present))
                     if present or selector in history:
                         history[selector] = present
-            self.records[key] = ok, time.time() if ok else last, samples, history, failures
+            self.records[key] = (ok, time.time() if ok else last, samples, history,
+                                 failures, failure_count, timeout_count)
 
         for selector, present in changes:
             logging.log(logging.INFO if present else logging.WARNING,

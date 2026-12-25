@@ -92,6 +92,24 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.reasons(kind),{})
             self.assertEqual(sum(self.values("collection_failed",kind).values()),0)
             self.assertEqual(self.values("collection_timeout",kind),dict.fromkeys(self.names,0))
+            for metric in ("collection_failures_total", "collection_timeouts_total"):
+                self.assertEqual(self.values(metric, kind),
+                                 {name: int(i >= 98) for i, name in enumerate(self.names)})
+
+    async def test_counters_survive_recovery_between_scrapes(self):
+        for metric in ("collection_failures_total", "collection_timeouts_total"):
+            self.assertEqual(self.values(metric, "sensors"), dict.fromkeys(self.names, 0))
+        # Both paths fail per poll. No intervening scrape until recovery.
+        for mode in ("timeout", "timeout", "disconnect", "ok"):
+            self.mode = mode
+            await self.e.sensors(self.batch)
+        await self.e.refresh()
+        for _ in range(2):
+            self.assertEqual(self.values("collection_failed", "sensors"), dict.fromkeys(self.names, 0))
+            self.assertEqual(self.values("collection_timeout", "sensors"), dict.fromkeys(self.names, 0))
+            self.assertEqual(self.values("collection_failures_total", "sensors"), dict.fromkeys(self.names, 3))
+            self.assertEqual(self.values("collection_timeouts_total", "sensors"), dict.fromkeys(self.names, 2))
+            self.assertEqual(self.values("collection_failures_total", "health"), dict.fromkeys(self.names, 0))
 
     async def test_total_timeout_and_disconnect(self):
         self.mode = "timeout"
@@ -117,6 +135,7 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
         task = asyncio.create_task(self.e.sensors(self.batch))
         try:
             await asyncio.wait_for(self.blocked.wait(), 2)
+            self.assertEqual(sum(self.values("collection_failures_total","sensors").values()), 0)
             self.assertFalse(self.values("system_power_watts"))
             self.assertEqual(len(self.values("inlet_temperature_celsius")),100)
         finally:

@@ -1,6 +1,6 @@
 # Choosing sensors in v2
 
-Replace compute with a Confluent group or node range. With no selection keys, v2 polls total system power, inlet air temperature and average CPU temperature every 30 seconds. Hardware health runs separately every 60 seconds.
+Replace compute with a Confluent group or node range. With no selection keys, v2 polls total system power, inlet air temperature and average CPU temperature every 60 seconds. Hardware health runs separately every 60 seconds.
 
 ```yaml
 version: 2

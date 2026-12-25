@@ -58,7 +58,7 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
         self.pool = Fixture()
         self.pool.records["attributes/current"] = [("n", {"hardwaremanagement.method": {"value": "ipmi"}})]
         self.cfg = resolve(dict(version=2, groups=[
-            dict(name="a", strategy="full", sensors=["cpu_power", "mem_power"]),
+            dict(name="a", interval_seconds=30, strategy="full", sensors=["cpu_power", "mem_power"]),
             dict(name="b", strategy="full", sensors=["cpu_power"], interval_seconds=10,
                  health_interval_seconds=15)]))
         self.e = Exporter(self.cfg, self.pool)
@@ -88,13 +88,16 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("n","health/hardware"), self.pool.calls)
 
     async def test_failure_survives_unrelated_success(self):
-        self.pool.records[self.path] = [("n", {"error": "timeout"})]
+        self.pool.records[self.path] = [("n", {"error": "timeout", "errorcode": 504})]
         await poll(self.e, "sensors", {30})
         self.pool.records[self.path] = [("n", {"sensors": []})]
         await poll(self.e, "sensors", {10})
         self.assertEqual(self.values()["confluent_collection_failed"], 1)
+        self.assertEqual(self.values()["confluent_collection_failures_total"], 1)
         await poll(self.e, "sensors", {30})
         self.assertEqual(self.values()["confluent_collection_failed"], 0)
+        self.assertEqual(self.values()["confluent_collection_failures_total"], 1)
+        self.assertEqual(self.values()["confluent_collection_timeouts_total"], 1)
 
     async def test_refresh_coincidence_and_overrun(self):
         self.cfg["collective"] = True

@@ -34,7 +34,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_one_cutoff_and_exact_boundary(self):
         with patch("lenovo_exporter.snapshot.time.monotonic",
-                   side_effect=[self.stamp+89, self.stamp+90]) as clock:
+                   side_effect=[self.stamp+179, self.stamp+180]) as clock:
             fresh = self.samples()
             stale = self.samples()
             self.assertEqual(clock.call_count, 2)

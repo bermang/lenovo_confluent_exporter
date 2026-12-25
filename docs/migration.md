@@ -7,6 +7,8 @@
 
 If you already use v2, remove `polling.distribution` before upgrading. The exporter now orders nodes internally using a stable hash.
 
+Sensor polling now defaults to 60 seconds. An explicit `sensors.interval_seconds: 30` still polls every 30 seconds. Set it to 60 or omit it to use the new default. Set the scraper interval separately.
+
 ## Convert a configuration
 
 Leave the v1 file at `/etc/confluent/exporter/config.yaml` intact. Start a separate `/etc/confluent/exporter/config.v2.yaml` from the [annotated example](config.v2.yaml).

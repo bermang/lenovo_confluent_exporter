@@ -70,7 +70,7 @@ After YAML changes, repeat the configuration check and run `systemctl restart le
 
 ## Configure collection
 
-The default group polls system power, inlet temperature and average CPU temperature every 30 seconds. Hardware health runs independently every 60 seconds and has scheduling priority.
+The default group polls system power, inlet temperature and average CPU temperature every 60 seconds. Hardware health runs independently every 60 seconds and has scheduling priority.
 
 This example keeps the defaults for `compute` and adds CPU power and fan speeds for `gpu` at a shorter interval. Replace both names with local groups.
 
@@ -89,7 +89,7 @@ health:
   interval_seconds: 60
 
 sensors:
-  interval_seconds: 30
+  interval_seconds: 60
   strategy: auto
 
 groups:
@@ -116,11 +116,11 @@ See [categories and custom sensors](docs/config.categories.yaml), [profiles and 
 
 The exporter polls Confluent in the background. Each scrape reads one consistent snapshot from memory. This keeps scrapes fast and lets several scrapers share the same hardware reads.
 
-**Set the scrape interval separately in Prometheus or the OpenTelemetry Collector.** With 30-second sensor polls and 60-second health polls, start with a 15-second scrape interval. Scraping twice per sensor interval gives the scraper another chance to see a reading if a poll finishes late. Repeated readings between polls are expected.
+**Start with a 60-second scrape interval** in Prometheus or the OpenTelemetry Collector. Sensors and health each default to 60 seconds. Set the polling intervals in the exporter and the scrape interval in the scraper.
 
-A 30-second scrape interval roughly halves the sample count compared with 15 seconds. Polls and scrapes run independently, so even matching intervals can miss a reading. Only the latest snapshot is available. Shorten the polling interval if you need more frequent hardware measurements.
+The schedules run independently. Faster scrapes may repeat readings. Slower scrapes can miss changes because only the latest snapshot is available. If you want to see the 15-second GPU readings in the example above, shorten the scrape interval too.
 
-A failed read removes the affected reading immediately. If polling stalls without a reported failure, each reading expires after three of its own intervals, normally 90 seconds for sensors and 180 seconds for health.
+A failed read removes the affected measurement immediately. If polling stalls without a reported failure, a reading expires after three of its own polling intervals (180 seconds by default).
 
 ### Batch size and concurrency
 
@@ -154,7 +154,7 @@ groups:
     sensors: []
 ```
 
-Here `compute` polls every 30 seconds and `smms` collects health only. To add a reading to one group, put a `sensors` list alongside its `profiles`. The exporter combines profiles, sensors and categories without duplicates. The default three readings apply only when all three selection keys are omitted.
+Here `compute` polls every 60 seconds and `smms` collects health only. To add a reading to one group, put a `sensors` list alongside its `profiles`. The exporter combines profiles, sensors and categories without duplicates. The default three readings apply only when all three selection keys are omitted.
 
 ### Listening address
 
@@ -193,6 +193,8 @@ Replace `node01` with your node or range. Attribute values refresh during discov
 | `confluent_hardware_health` | 0 OK, 1 warning, 2 critical or failed, 3 unknown |
 | `confluent_collection_failed` | 1 for an outstanding collection failure, otherwise 0 |
 | `confluent_collection_timeout` | 1 for an outstanding timeout, otherwise 0 |
+| `confluent_collection_failures_total` | Failed polls per node and collector, including timeouts |
+| `confluent_collection_timeouts_total` | Polls with at least one timeout per node and collector |
 | `confluent_managed_nodes` | Number of monitored nodes |
 | `confluent_discovery_failed` | 1 if discovery failed, otherwise 0 |
 
@@ -204,9 +206,19 @@ confluent_inlet_temperature_celsius{node="node01",nodetype="compute",rack="rack0
 confluent_hardware_health{node="node01",nodetype="compute",rack="rack01",state="ok"} 0.0
 confluent_collection_failed{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 0.0
 confluent_collection_timeout{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 0.0
+confluent_collection_failures_total{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 3.0
+confluent_collection_timeouts_total{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 2.0
 ```
 
-After the first poll, failure and timeout gauges remain visible for each node and collector. A failed read leaves other successful readings available. See [polling and caching](#polling-scraping-and-cached-readings) for expiry rules.
+After the first poll, each node and collector reports two gauges and two counters. In the example, the sensor collector has recovered. Both gauges are zero, but three polls failed, two of them with timeouts.
+
+Each completed poll adds at most one to each counter, even if several sensors fail. Counters retain failures between scrapes and reset on restart or when the exporter rebuilds a node's record. To find nodes with repeated failures over 15 minutes, use the following PromQL query.
+
+```promql
+increase(confluent_collection_failures_total{job="lenovo-confluent"}[15m]) > 3
+```
+
+A failed read leaves other successful readings available. See [polling and caching](#polling-scraping-and-cached-readings) for expiry rules.
 
 Use `--detailed-metrics` for latency histograms and scheduler diagnostics. See [failure reasons and expiry](docs/exposition.md).
 
@@ -217,7 +229,7 @@ For Prometheus on the same host, merge these entries into `prometheus.yml`.
 ```yaml
 scrape_configs:
   - job_name: lenovo-confluent
-    scrape_interval: 15s
+    scrape_interval: 60s
     static_configs:
       - targets: ["127.0.0.1:13101"]
 

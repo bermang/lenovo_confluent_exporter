@@ -48,15 +48,16 @@ collective: false
 # They do not set the scrape interval. Set that in Prometheus or OpenTelemetry.
 # Each scrape reads the latest cached snapshot without polling hardware.
 #
-# With the defaults below, start with a 15s scrape interval (half the 30s
-# sensor interval) to pick up changes sooner. Use 30s to store fewer samples.
-# Repeated readings between polls are expected.
+# Start with a 60s scrape interval for general hardware monitoring.
+# Faster scrapes may repeat readings. Slower scrapes can miss changes.
+# Failed reads remove the affected values immediately. Failure and timeout
+# counters retain events even when the node recovers before the next scrape.
 health:
   enabled: true                # false disables health for every group
   interval_seconds: 60
 
 sensors:
-  interval_seconds: 30
+  interval_seconds: 60
   strategy: auto               # auto, targeted, category or full
 
 # Groups and readings

@@ -79,6 +79,8 @@ METRIC_HELP = {
     "hardware_health": "Hardware state code (0 OK, 1 warning, 2 critical or failed, 3 unknown).",
     "collection_failed": "One while any attempted selector has an outstanding collection failure.",
     "collection_timeout": "One while any requested selector has an outstanding timeout.",
+    "collection_failures": "Completed polls with at least one failure, including timeouts.",
+    "collection_timeouts": "Completed polls with at least one timeout.",
     "collection_failure_reason": "Active cause of a collection failure, omitted after recovery.",
     "collection_last_success_timestamp_seconds": "Unix time of the last successful collection.",
     "collection_duration_seconds": "Elapsed seconds of the latest batch or metadata refresh.",

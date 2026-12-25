@@ -17,7 +17,7 @@ Configuration -> discovery -> per-node selections
                                   |
                      +------------+-----------+
                      |                        |
-               Health (default 60 s)   Sensors (default 30 s)
+               Health (default 60 s)   Sensors (default 60 s)
                      |                        |
                  health.value           plan -> decode
                      |                        |

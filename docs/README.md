@@ -6,7 +6,7 @@ When collective mode is enabled, Confluent filters each range by manager and the
 
 ## Default measurements
 
-V2 collects total power, inlet and average CPU temperature every 30 seconds and hardware health every 60 seconds by default. See the [sensor catalog](sensors.md).
+V2 collects total power, inlet and average CPU temperature every 60 seconds and hardware health every 60 seconds by default. See the [sensor catalog](sensors.md).
 
 ```yaml
 version: 2
@@ -32,7 +32,7 @@ See [the mixed interval example](config.intervals.yaml). Check the effective gro
 
 | Global key | Group override | Default |
 |---|---|---|
-| sensors.interval_seconds | interval_seconds | 30 |
+| sensors.interval_seconds | interval_seconds | 60 |
 | sensors.strategy | strategy | auto |
 | health.enabled | health | true, subject to the global switch |
 | health.interval_seconds | health_interval_seconds | 60 |
@@ -78,8 +78,10 @@ groups:
 Read /noderange/<range>/health/hardware once per health cycle. Extract health.value from databynode. A later sensors-only diagnostic record must not overwrite the summary. Do not emit free-form messages as labels. Accept ok, warning, critical, failed and unknown. Map unexpected states to unknown and count them. A transport error, missing summary or node error is a failed poll, separate from a reported hardware state.
 
 | Metric | Meaning |
-| confluent_expired_samples{collector} | Current number of hardware samples suppressed by the age limit |
 |---|---|
+| confluent_expired_samples{collector} | Current number of hardware samples suppressed by the age limit |
+| confluent_collection_failures_total{node,collector} | Failed polls including timeouts |
+| confluent_collection_timeouts_total{node,collector} | Polls with at least one timeout |
 | confluent_hardware_health{node,state} | One current sample per node with the original severity codes, ok 0, warning 1, critical or failed 2, unknown 3 |
 | confluent_collection_timeout{node,collector} | One during a pending timeout failure and zero after recovery |
 | confluent_collection_failed{node,collector} | One while any selector has a failure, otherwise zero |
