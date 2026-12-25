@@ -52,7 +52,7 @@ class SnapshotTests(unittest.TestCase):
                           attempted={"total_power"}, missing={"total_power"})
         output = self.samples()
         self.assertNotIn(POWER, output)
-        self.assertEqual(output["confluent_sensor_unavailable"], 1)
+        self.assertNotIn("confluent_sensor_unavailable", output)
         self.assertEqual(output["confluent_expired_samples"], 0)
 
     def test_old_view_survives_reassignment(self):
@@ -70,5 +70,5 @@ class SnapshotTests(unittest.TestCase):
             output = self.samples()
         self.assertNotIn(POWER, output)
         self.assertNotIn("confluent_collection_failed", output)
-        self.assertEqual(output["confluent_discovery_success"], 0)
+        self.assertEqual(output["confluent_discovery_failed"], 1)
         self.assertEqual(output["confluent_managed_nodes"], 0)

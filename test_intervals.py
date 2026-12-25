@@ -98,7 +98,7 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_refresh_coincidence_and_overrun(self):
         self.cfg["collective"] = True
-        self.cfg["polling"].update(metadata_interval_seconds=180)
+        self.cfg["polling"].update(discovery_interval_seconds=180)
         clock = [0]
         calls = []
 

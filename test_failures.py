@@ -81,6 +81,7 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
         for kind in ("sensors", "health"):
             self.assertEqual(self.reasons(kind), {"n098":"timeout","n099":"timeout"})
             self.assertEqual(sum(self.values("collection_failed",kind).values()),2)
+            self.assertEqual(self.values("collection_timeout",kind), self.values("collection_failed",kind))
         self.assertEqual(self.registry.get_sample_value("confluent_client_request_timeouts_total"),2)
         self.mode = "ok"
         await self.e.sensors(self.batch)
@@ -90,6 +91,7 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
         for kind in ("sensors","health"):
             self.assertEqual(self.reasons(kind),{})
             self.assertEqual(sum(self.values("collection_failed",kind).values()),0)
+            self.assertEqual(self.values("collection_timeout",kind),dict.fromkeys(self.names,0))
 
     async def test_total_timeout_and_disconnect(self):
         self.mode = "timeout"
@@ -108,6 +110,7 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reasons("sensors"),{
             "n000":"timeout", "n001":"credentials", "n002":"unavailable", "n003":"missing_response"})
         self.assertEqual(len(self.values("system_power_watts")), 96)
+        self.assertEqual(sum(self.values("collection_timeout","sensors").values()),1)
 
     async def test_scrape_during_next_path(self):
         self.mode = "blocked"

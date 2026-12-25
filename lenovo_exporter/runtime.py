@@ -185,7 +185,7 @@ class Exporter:
                                  errors=errors[node])
 
     async def refresh_metadata(self):
-        full = self.cfg["polling"]["metadata_interval_seconds"]
+        full = self.cfg["polling"]["discovery_interval_seconds"]
         periods = {full}
         if self.cfg["collective"]:
             periods.add(OWNERSHIP_INTERVAL_SECONDS)

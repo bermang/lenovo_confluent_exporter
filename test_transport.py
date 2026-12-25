@@ -31,7 +31,7 @@ class Groups:
 
 def config(collective=True):
     return resolve(dict(version=2, collective=collective, labels=["rack"],
-                        groups=[dict(name="a", sensors=["total_power"]), dict(name="b")]))
+                        groups=[dict(name="a", sensors=["total_power"]), dict(name="b", sensors=[])]))
 
 
 class OwnershipTests(unittest.IsolatedAsyncioTestCase):

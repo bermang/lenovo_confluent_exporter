@@ -4,9 +4,9 @@ Status — v2 alpha implemented in [lenovo_exporter](../lenovo_exporter). The or
 V2 spreads batches from startup and prioritizes hardware health. See the [scheduler comparison](benchmarks/README.md).
 When collective mode is enabled, Confluent filters each range by manager and the exporter also checks ownership in metadata. Missing assignments are excluded.
 
-## Start with health
+## Default measurements
 
-The smallest v2 configuration collects hardware health only, every 60 seconds.
+V2 collects total power, inlet and average CPU temperature every 30 seconds and hardware health every 60 seconds by default. See the [sensor catalog](sensors.md).
 
 ```yaml
 version: 2
@@ -14,9 +14,9 @@ groups:
   - name: compute
 ```
 
-Add a sensors list to collect measurements every 30 seconds. Health remains enabled. Set health: false on a group to opt that group out. The global health.enabled switch defaults to true and false disables health everywhere, even for groups requesting it explicitly. A disabled group with no sensors contributes no work. Reject configurations with no active collectors.
+An explicit sensors, profiles or collect entry replaces the implicit sensor set. Use `sensors: []` for health only. Health remains enabled. Set health: false on a group to opt that group out. The global health.enabled switch defaults to true and false disables health everywhere, even for groups requesting it explicitly. A disabled group with no sensors contributes no work. Reject configurations with no active collectors.
 
-Use [the example](config.v2.yaml) for a migration of the repository's compute and smms groups. From the repository root, with PyYAML installed, run:
+Use [the example](config.v2.yaml) for compute defaults and a health-only smms group. From the repository root, with PyYAML installed, run:
 
 ```sh
 python design/preview.py v1/config.yaml
@@ -33,7 +33,7 @@ The preview validates YAML and resolves defaults offline. It cannot verify live 
 | cpu_energy_watts | confluent_cpu_power_watts | W |
 | mem_power_watts | confluent_memory_power_watts | W |
 | inlet_temp | confluent_inlet_temperature_celsius | Celsius |
-| avg_cpu_temp | confluent_average_cpu_temperature_celsius | Celsius |
+| avg_cpu_temp | confluent_cpu_average_temperature_celsius | Celsius |
 | dc_energy_kWh | confluent_dc_energy_joules | Multiply kWh by 3,600,000 |
 
 ## Polling intervals and reusable sensor profiles
@@ -61,7 +61,7 @@ See [the mixed interval example](config.intervals.yaml). Check the effective gro
 version: 2
 collective: true
 polling:
-  metadata_interval_seconds: 300
+  discovery_interval_seconds: 300
   idle_timeout_seconds: 300
 groups:
   - name: compute
@@ -72,9 +72,9 @@ groups:
 - In collective mode every discovery, health and sensor range uses `(<range>)@collective.manager==<manager>`. Parentheses apply the intersection to the entire expression. No unfiltered retry occurs. Unassigned nodes are excluded. An empty local assignment produces a warning, a zero managed node gauge and no hardware samples.
 - Collective ownership checks run every 60 seconds on a fixed timer. Standalone exporters skip them. Remove the former polling.ownership_interval_seconds key from old configurations.
 - Full refresh reads attributes/current per group. Between full refreshes, ownership checks read only nodes/ and request metadata for newly owned nodes. Coincident deadlines run one full refresh. Existing series disappear at the next successful reconciliation or earlier sample expiry. A hardware request is filtered again even if cached membership is older. New members start on their next scheduled poll.
-- Failures are tracked independently in confluent_group_discovery_success{group}. An unsuccessful collective lookup drops the affected group until ownership can be confirmed. In standalone mode a failed refresh can reuse a group's last good metadata for up to two metadata periods. Other groups continue. A partial discovery sets confluent_discovery_success to zero.
+- Failures are tracked independently in confluent_group_discovery_failed{group}. An unsuccessful collective lookup drops the affected group until ownership can be confirmed. In standalone mode a failed refresh can reuse a group's last good metadata for up to two metadata periods. Other groups continue. A partial discovery sets confluent_discovery_failed to one.
 - Positive integer seconds are required. The request timeout covers one read including at most one reconnect after a broken connection before the first response. Timeouts, partial responses and application errors are never replayed. Expired idle clients are closed before reuse and by a periodic cleanup task.
-- Under the confluent_client_ prefix, use connections_active, connections_idle and requests_waiting for concurrency. The queue_duration_seconds and request_duration_seconds histograms separate waiting from service time. Watch connections_created_total, retries_total, request_timeouts_total and connection_errors_total for churn. No node or range labels are added to pool metrics.
+- Under the confluent_client_ prefix, use connections_active, connections_idle and requests_waiting for concurrency. With --detailed-metrics the queue_duration_seconds and request_duration_seconds histograms separate waiting from service time. Watch connections_created_total, retries_total, request_timeouts_total and connection_errors_total for churn. No node or range labels are added to pool metrics.
 
 ## Runtime boundaries
 
@@ -92,6 +92,7 @@ Read /noderange/<range>/health/hardware once per health cycle. Extract health.va
 | confluent_expired_samples{collector} | Current number of hardware samples suppressed by the age limit |
 |---|---|
 | confluent_hardware_health{node,state} | One current sample per node with the original severity codes, ok 0, warning 1, critical or failed 2, unknown 3 |
+| confluent_collection_timeout{node,collector} | One during a pending timeout failure and zero after recovery |
 | confluent_collection_failed{node,collector} | One while any selector has a failure, otherwise zero |
 | confluent_collection_failure_reason{node,collector,reason} | One per active failure category |
 | confluent_collection_last_success_timestamp_seconds{node,collector} | Unix time of last successful retrieval, absent until first success |
@@ -145,7 +146,7 @@ The built-in definitions are in [sensors.py](../lenovo_exporter/sensors.py). The
 | category | Read only needed categories, such as power/all and temperature/all. |
 | full | Read all/all once and filter by configured families. |
 
-All strategies keep total_power and avg_cpu_temp on normalized paths. For v2 Redfish nodes, if inlet_temp is due alongside temperature/all or all/all, reuse one finite Ambient Temp reading in Celsius. Missing, duplicate, invalid or failed bulk results fall back to normalized/inlet_temp for the affected nodes. An inlet-only request never adds a bulk read. IPMI and legacy mappings retain normalized inlet. See [live comparisons](benchmarks/strategies.md). Energy remains separate and does not contribute to the Redfish bulk threshold. A required power/all absorbs redundant CPU and memory power requests, and all/all absorbs other raw category requests when due on the same node. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Record unavailable selectors separately. Keep valid zeros, skip nulls and unknown units. Expire missing samples after their configured age, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
+All strategies keep total_power and avg_cpu_temp on normalized paths. For v2 Redfish nodes, if inlet_temp is due alongside temperature/all or all/all, reuse one finite Ambient Temp reading in Celsius. Missing, duplicate, invalid or failed bulk results fall back to normalized/inlet_temp for the affected nodes. An inlet-only request never adds a bulk read. IPMI and legacy mappings retain normalized inlet. See [live comparisons](benchmarks/strategies.md). Energy remains separate and does not contribute to the Redfish bulk threshold. A required power/all absorbs redundant CPU and memory power requests, and all/all absorbs other raw category requests when due on the same node. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Log changes in reporting for previously observed sensors. Keep valid zeros, skip nulls and unknown units. Expire stalled samples after three polling periods, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
 
 ## Migration and acceptance
 

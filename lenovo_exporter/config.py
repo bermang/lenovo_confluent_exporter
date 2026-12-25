@@ -7,6 +7,7 @@ import yaml
 
 from .sensors import Registry, LEGACY
 
+DEFAULT_SENSORS = ("total_power", "inlet_temp", "avg_cpu_temp")
 STRATEGIES = ("auto", "targeted", "category", "full")
 RESERVED = frozenset("node state cpu dimm slot fan rotor psu rail sensor collector selector reason le quantile job instance".split())
 
@@ -135,9 +136,13 @@ def resolve(data) -> Config:
               and not label.startswith("__") and label not in RESERVED, f"Invalid label {label}" + location(data, "labels"))
 
     polling = dict(batch_size=100, max_concurrent_requests=2,
-                   request_timeout_seconds=20, metadata_interval_seconds=300,
+                   request_timeout_seconds=20, discovery_interval_seconds=300,
                    idle_timeout_seconds=300)
     overrides = data.get("polling", {})
+    if isinstance(overrides, dict) and "metadata_interval_seconds" in overrides:
+        check("discovery_interval_seconds" not in overrides, "Specify only discovery_interval_seconds")
+        overrides = overrides.copy()
+        overrides["discovery_interval_seconds"] = overrides.pop("metadata_interval_seconds")
     extra = {"scheduling", "distribution", "max_requests_per_second",
              "startup_spread_seconds", "methods"}
     fields(overrides, set(polling) | extra, "polling")
@@ -208,6 +213,8 @@ def resolve(data) -> Config:
         requested = unique(group.get("sensors", []), f"{path}.sensors" + location(group, "sensors"))
         legacy_health = version == 1 and "health" in requested
         selected = []
+        if version == 2 and not {"sensors", "profiles", "collect"}.intersection(group):
+            selected.extend(DEFAULT_SENSORS)
         for category in unique(group.get("collect", []), f"{path}.collect"):
             check(category in registry.categories, f"Unknown category {category!r} in {path}"
                   + location(group, "collect"))

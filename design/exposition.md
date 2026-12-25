@@ -15,13 +15,17 @@ If polling stalls without reporting a failure, readings expire at three times th
 
 - `confluent_collection_failed` is one while any attempted selector is failing and zero on recovery. A successful fast selector cannot clear a slower selector's failure.
 - `confluent_collection_failure_reason` is one for each active reason. It disappears on recovery. Reasons are timeout (client deadline or Confluent 504), connection (exporter to Confluent), credentials (502), unavailable (503), missing_response (empty result for a node in a completed stream), node_error and request. No exception text becomes a label. A sensor 404 is an unavailable selector.
-- Use `confluent_collection_failed == 1` for alerts with a stable node and collector identity. Filter `confluent_collection_failure_reason{reason="timeout"} == 1` for timeout diagnostics. An alert duration can suppress transient failures. Current gauges can miss failures that recover between scrapes. Separate client request counters include `confluent_client_request_timeouts_total` for local deadlines and `confluent_client_connection_errors_total` for connection attempts. A range timeout can affect multiple nodes. Individual target errors are distinct from these transport counters.
+- Use `confluent_collection_failed == 1` for alerts with a stable node and collector identity. Use `confluent_collection_timeout == 1` for timeout diagnostics. An alert duration can suppress transient failures. Current gauges can miss failures that recover between scrapes. Separate client request counters include `confluent_client_request_timeouts_total` for local deadlines and `confluent_client_connection_errors_total` for connection attempts. A range timeout can affect multiple nodes. Individual target errors are distinct from these transport counters.
 - `confluent_collection_last_success_timestamp_seconds` is Unix time for the last successful collection of due work. It does not establish the freshness of all individual sensors.
-- `confluent_sensor_unavailable` identifies selectors with no usable reading. This status persists until updated.
+- Missing selectors are omitted. See [sensor history](sensors.md) for transition logging.
 - `confluent_expired_samples` counts suppressed cached hardware series by collector. A selector with two CPUs can contribute two. This gauge decreases on recovery or membership removal. It can be absent before a collector has records.
 - A manager checks ownership every 60 seconds in collective mode. A full refresh on the same deadline replaces the check. Requests always use the manager filter. Removal takes effect for snapshots captured after reconciliation. A failed collective group lookup drops its membership. If discovery stops, the whole snapshot ages out after twice the metadata interval.
 
-## Measurement on ctr01
+## Compact diagnostics
+
+For current dashboards use `max by (job, instance, node) (confluent_collection_timeout)`. Both failure and timeout gauges begin on the first completed poll and show zero when healthy. A node awaiting its first observation has no status yet. Missing targets require separate discovery and scrape checks. See the [comparison](benchmarks/compact.md).
+
+## Measurement on ctr01 before compact diagnostics
 
 Run `.venv/bin/python -m tools.benchmark_scrape` from the checkout. The [results](benchmarks/scrape.csv) use seven timed uncompressed renders after warmup. Each synthetic node has one rack label, power, inlet, two CPU values, health and four collection diagnostics. Capture time is measured separately. The render includes its own capture. HTTP transfer, compression, scheduler and pool instrumentation are excluded.
 

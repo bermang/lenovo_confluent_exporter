@@ -48,7 +48,7 @@ class Discovery:
     async def group(self, name, ownership_only):
         now = time.monotonic()
         stamp, rows = self.cache.get(name, (None, {}))
-        ttl = 2 * self.cfg["polling"]["metadata_interval_seconds"]
+        ttl = 2 * self.cfg["polling"]["discovery_interval_seconds"]
         fresh = stamp is not None and now - stamp < ttl
         if ownership_only and fresh:
             owned = await self.read(name, "nodes/")

@@ -37,7 +37,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(reg.match.cache_info().maxsize, 2048)
         for change in [dict(metric="system_power_watts"), dict(metric="client_retries"),
                        dict(metric="scheduler_jobs_pending"), dict(metric="expired_samples"),
-                       dict(match="Ambient Temp"), dict(metric="discovery_success")]:
+                       dict(match="Ambient Temp"), dict(metric="discovery_failed")]:
             with self.assertRaises(ValueError):
                 Registry({"water":dict(WATER, **change)})
 
@@ -119,5 +119,5 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         pool.records[path] = [("n", {"sensors":[dict(name="Ambient Temp", units=chr(176)+"C", value=22)]})]
         await poll(e, "sensors")
         self.assertEqual(pool.calls.count(("n",inlet)), 1)
-        self.assertNotIn("inlet_temp", e.snapshot.records["n","sensors"][3])
+        self.assertTrue(e.snapshot.records["n","sensors"][3]["inlet_temp"])
         self.assertIn("inlet_temp", e.snapshot.records["n","sensors"][2])

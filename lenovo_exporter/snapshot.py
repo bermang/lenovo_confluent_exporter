@@ -1,6 +1,6 @@
 """Shared snapshot. No Confluent I/O on HTTP threads."""
 from collections import Counter
-
+import logging
 from dataclasses import dataclass
 from threading import Lock
 import time
@@ -60,21 +60,21 @@ class Snapshot:
         if now is None:
             now = time.monotonic()
         return (self.discovered is not None and now - self.discovered <
-                2 * self.cfg["polling"]["metadata_interval_seconds"])
+                2 * self.cfg["polling"]["discovery_interval_seconds"])
 
     def update(self, node, member, kind, ok, paths, missing=(), unknown=False,
                attempted=(), errors=()):
         # Each completed selector replaces its previous series, even when explicitly empty.
+        changes = []
         with self.lock:
             if self.nodes.get(node) is not member:
                 return
             self.unknown += int(unknown)
             key = (node, kind)
-            _, last, previous, absent, failed = self.records.get(key, (False, None, {}, (), {}))
+            _, last, previous, history, failed = self.records.get(key, (False, None, {}, {}, {}))
             # Only re-polled selectors can clear their previous failure.
             if kind == "health":
                 attempted = ("health",)
-            missing = set(absent).difference(attempted) | set(missing)
             failures = {k: v for k, v in failed.items() if k not in attempted}
             failures.update(errors)
             ok = ok and not failures
@@ -84,7 +84,24 @@ class Snapshot:
                 samples.pop(selector, None)
             for selector in missing:
                 samples.pop(selector, None)
-            self.records[key] = ok, time.time() if ok else last, samples, tuple(missing), failures
+            # Track only selectors that have actually produced data. A communication
+            # error says nothing about sensor support and cannot change this history.
+            if kind == "sensors":
+                history = history.copy()
+                for selector in attempted:
+                    if selector in failures:
+                        continue
+                    present = selector in samples and bool(samples[selector][1])
+                    if selector in history and history[selector] != present:
+                        changes.append((selector, present))
+                    if present or selector in history:
+                        history[selector] = present
+            self.records[key] = ok, time.time() if ok else last, samples, history, failures
+
+        for selector, present in changes:
+            logging.log(logging.INFO if present else logging.WARNING,
+                        "%s sensor %s %s reporting", node, selector,
+                        "resumed" if present else "stopped")
 
     def conflict(self):
         with self.lock:

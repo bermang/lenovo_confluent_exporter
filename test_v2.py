@@ -93,7 +93,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             await poll(self.e, "sensors")
         self.assertEqual(self.pool.calls.count(("n1", path)), 1)
         self.assertIn('confluent_system_power_watts{node="n1"} 0.0', self.scrape())
-        self.assertIn('selector="dc_energy"', self.scrape())
+        self.assertNotIn("confluent_sensor_unavailable", self.scrape())
         self.assertNotIn("health", self.scrape())
         self.pool.records["sensors/hardware/normalized/total_power"] = [
             ("n1", {"sensors":[{"value":None}]})]

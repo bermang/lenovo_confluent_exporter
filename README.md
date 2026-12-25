@@ -4,6 +4,18 @@
 
 ## v2 alpha
 
+Start with the minimal configuration below. Replace compute with an existing Confluent range.
+
+```yaml
+version: 2
+groups:
+  - name: compute
+```
+
+This polls total power, inlet temperature and average CPU temperature every 30 seconds, plus hardware health every 60 seconds. **For existing health-only groups, set `sensors: []` explicitly.** See the [sensor catalog and examples](design/sensors.md) for adding measurements and the [live before/after results](design/benchmarks/compact.md) for migration details.
+
+Use `--detailed-metrics` for latency histograms and additional scheduler diagnostics. Compact metrics include one `confluent_collection_timeout` gauge per polled node and collector alongside `confluent_collection_failed`. Both show zero after a successful poll.
+
 Choose [sensor categories and custom mappings](design/config.categories.yaml) or individual sensors. See the [Redfish tests](design/benchmarks/strategies.md) for the bulk inlet temperature comparison.
 
 The package now uses distributed scheduling only. Remove `polling.scheduling: cycle` from existing YAML. Explicit `distributed` remains accepted. The default batch size is 100 nodes with two concurrent range requests. Existing size and concurrency overrides still apply.

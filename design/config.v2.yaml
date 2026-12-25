@@ -6,7 +6,7 @@ collective: false          # Set true on collective members to exclude unassigne
 # collective:
 #   enabled: true
 #   manager: ctr01
-labels: [rack, nodetype]
+# labels: [rack, nodetype]  # Optional custom attributes
 
 polling:
   distribution: hash            # sorted or rack (requires rack label)
@@ -19,7 +19,7 @@ polling:
   batch_size: 100
   max_concurrent_requests: 2
   request_timeout_seconds: 20
-  metadata_interval_seconds: 300
+  discovery_interval_seconds: 300
   idle_timeout_seconds: 300       # Expire unused connections
 
 health:
@@ -32,6 +32,6 @@ sensors:
 
 groups:
   - name: compute
-    sensors: [inlet_temp, avg_cpu_temp, total_power, dc_energy]
+    # Default sensors are total_power, inlet_temp and avg_cpu_temp
   - name: smms
     sensors: []             # Health only
