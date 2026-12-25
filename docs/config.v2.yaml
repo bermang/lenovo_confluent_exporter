@@ -43,9 +43,14 @@ collective: false
 #   - rack
 #   - nodetype
 
-# Collection intervals
-# These intervals control hardware reads. Scrapes return the latest snapshot
-# without triggering another read. Health and sensors run independently.
+# Collection intervals (seconds)
+# These control how often the exporter polls Confluent for health and sensors.
+# They do not set the scrape interval. Set that in Prometheus or OpenTelemetry.
+# Each scrape reads the latest cached snapshot without polling hardware.
+#
+# With the defaults below, start with a 15s scrape interval (half the 30s
+# sensor interval) to pick up changes sooner. Use 30s to store fewer samples.
+# Repeated readings between polls are expected.
 health:
   enabled: true                # false disables health for every group
   interval_seconds: 60

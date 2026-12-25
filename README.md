@@ -116,7 +116,9 @@ See [categories and custom sensors](docs/config.categories.yaml), [profiles and 
 
 The exporter polls Confluent in the background. Each scrape reads one consistent snapshot from memory. This keeps scrapes fast and lets several scrapers share the same hardware reads.
 
-With sensors polled every 30 seconds and Prometheus scraping every 15 seconds, two scrapes can return the same reading. Shorten the polling interval for fresher measurements. A shorter scrape interval alone only picks up changes sooner.
+**Set the scrape interval separately in Prometheus or the OpenTelemetry Collector.** With 30-second sensor polls and 60-second health polls, start with a 15-second scrape interval. Scraping twice per sensor interval gives the scraper another chance to see a reading if a poll finishes late. Repeated readings between polls are expected.
+
+A 30-second scrape interval roughly halves the sample count compared with 15 seconds. Polls and scrapes run independently, so even matching intervals can miss a reading. Only the latest snapshot is available. Shorten the polling interval if you need more frequent hardware measurements.
 
 A failed read removes the affected reading immediately. If polling stalls without a reported failure, each reading expires after three of its own intervals, normally 90 seconds for sensors and 180 seconds for health.
 
