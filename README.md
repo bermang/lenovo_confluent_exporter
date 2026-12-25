@@ -4,6 +4,8 @@
 
 ## v2 alpha
 
+[Installation, systemd, permissions, logs and v1 compatibility](design/install.md)
+
 Start with the minimal configuration below. Replace compute with an existing Confluent range.
 
 ```yaml

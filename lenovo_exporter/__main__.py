@@ -1,7 +1,9 @@
 import argparse
 import asyncio
 import logging
+import signal
 import sys
+from importlib.metadata import PackageNotFoundError, version
 
 import yaml
 from prometheus_client import start_http_server
@@ -11,8 +13,29 @@ from .exposition import registry_for
 from .runtime import Exporter
 
 
+def package_version():
+    try:
+        return version("lenovo-confluent-exporter")
+    except PackageNotFoundError:
+        return "source"
+
+
+async def serve(exporter):
+    """Let systemd stop the asyncio workers before the HTTP server is closed."""
+    loop = asyncio.get_running_loop()
+    task = asyncio.create_task(exporter.run())
+    loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    try:
+        await task
+    except asyncio.CancelledError:
+        logging.info("Polling stopped")
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Lenovo Confluent exporter")
+    parser.add_argument("--version", action="version", version="%(prog)s " + package_version())
     parser.add_argument("-f", "--configfile", default="/etc/confluent/exporter/config.yaml")
     parser.add_argument("--listen", help="Bind address (v2 defaults to 127.0.0.1)")
     parser.add_argument("--detailed-metrics", action="store_true",
@@ -31,7 +54,7 @@ def main():
         print(yaml.safe_dump(cfg, sort_keys=False))
         return
     sys.path.append("/opt/confluent/lib/python")
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     if args.diagnose_sensors:
         from .diagnostics import diagnose
         raise SystemExit(0 if asyncio.run(diagnose(cfg)) else 1)
@@ -39,15 +62,18 @@ def main():
     registry = registry_for(exporter, detailed=args.detailed_metrics)
     address = args.listen or ("127.0.0.1" if cfg["version"] == 2 else "0.0.0.0")
     server, thread = start_http_server(cfg["port"], addr=address, registry=registry)
-    logging.info("Serving metrics on %s port %s", address, server.server_port)
+    logging.info("Exporter %s serving %s:%s/metrics, config=%s, groups=%d, collective=%s",
+                 package_version(), address, server.server_port, args.configfile,
+                 len(cfg["groups"]), cfg["collective"])
     try:
-        asyncio.run(exporter.run())
+        asyncio.run(serve(exporter))
     except KeyboardInterrupt:
         pass
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
+        logging.info("HTTP server stopped")
 
 
 if __name__ == "__main__":

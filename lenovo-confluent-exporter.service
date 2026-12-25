@@ -3,12 +3,27 @@ Description=Lenovo Confluent hardware exporter v2
 After=confluent.service
 
 [Service]
+Type=exec
 User=confluent
-ExecStart=/opt/lenovo-exporter/bin/lenovo-confluent-exporter -f /etc/confluent/exporter/config.v2.yaml --listen 127.0.0.1
+Group=confluent
+ExecStart=/opt/lenovo-exporter/bin/lenovo-confluent-exporter --configfile /etc/confluent/exporter/config.v2.yaml --listen 127.0.0.1
 Restart=on-failure
-RestartSec=10
+RestartPreventExitStatus=2
+RestartSec=10s
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lenovo-confluent-exporter
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+UMask=0027
 NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
 PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 
 [Install]
 WantedBy=multi-user.target

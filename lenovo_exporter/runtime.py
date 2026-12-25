@@ -51,6 +51,9 @@ class Exporter:
         else:
             self.unsupported = set()
         changed = nodes != self.snapshot.nodes
+        if changed or self.snapshot.discovered is None:
+            logging.info("Discovery found %d eligible nodes in %d configured groups",
+                         len(nodes), len(self.cfg["groups"]))
         self.snapshot.membership(nodes, self.discovery.status)
         if changed:
             self.dispatcher.changed.set()
