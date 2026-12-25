@@ -90,6 +90,7 @@ METRIC_HELP = {
     "managed_nodes": "Number of eligible nodes in the current snapshot.",
     "unknown_health_states": "Unrecognized health values reported by Confluent.",
     "sensor_unavailable": "One when the requested selector returned no usable measurement.",
+    "expired_samples": "Cached hardware samples suppressed because their maximum age was reached.",
     "sensor_conflicts": "Ambiguous series omitted because multiple readings mapped to the same labels.",
 }
 
@@ -131,7 +132,7 @@ class Registry:
         require(category in CATEGORIES, "unknown category")
         metric = fields["metric"]
         require(re.fullmatch(r"[a-z][a-z0-9_]*", metric)
-                and not metric.startswith(("confluent_", "client_"))
+                and not metric.startswith(("confluent_", "client_", "scheduler_"))
                 and not metric.endswith(("_total", "_created", "_bucket", "_sum", "_count"))
                 and "confluent_" + metric not in self.help, "invalid or conflicting metric")
         require(not self._match(name, unit), "name and unit already mapped")

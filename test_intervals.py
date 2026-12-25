@@ -7,6 +7,7 @@ import yaml
 
 from lenovo_exporter.config import Loader, resolve
 from lenovo_exporter.runtime import Exporter
+from lenovo_exporter.exposition import PrometheusCollector
 from lenovo_exporter.sensors import SENSORS
 from test_v2 import Fixture, poll
 
@@ -62,7 +63,7 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
             dict(name="Mem Power", value=20, units="W")]})]
 
     def values(self):
-        return {s.name: s.value for f in self.e.snapshot.collect() for s in f.samples}
+        return {s.name: s.value for f in PrometheusCollector(self.e.snapshot).collect() for s in f.samples}
 
     async def test_overlap_and_per_selector_expiry(self):
         await poll(self.e, "sensors", {10, 30})
@@ -91,24 +92,24 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_refresh_coincidence_and_overrun(self):
         self.cfg["collective"] = True
-        self.cfg["polling"].update(metadata_interval_seconds=30, ownership_interval_seconds=10)
+        self.cfg["polling"].update(metadata_interval_seconds=180)
         clock = [0]
         calls = []
 
         async def sleep(delay):
             clock[0] += delay
-            if clock[0] > 40:
+            if clock[0] > 240:
                 raise asyncio.CancelledError()
 
         async def refresh(ownership_only):
             calls.append((clock[0], ownership_only))
             if len(calls) == 1:
-                clock[0] += 12
+                clock[0] += 72
 
         with patch("lenovo_exporter.runtime.time") as timer, patch(
                 "lenovo_exporter.runtime.asyncio.sleep", sleep), patch.object(self.e, "refresh", refresh):
             timer.monotonic.side_effect = lambda: clock[0]
             with self.assertRaises(asyncio.CancelledError):
                 await self.e.refresh_metadata()
-        self.assertEqual(calls, [(10, True), (30, False), (40, True)])
+        self.assertEqual(calls, [(60, True), (180, False), (240, True)])
         self.assertEqual(self.e.snapshot.overruns["metadata"], 1)

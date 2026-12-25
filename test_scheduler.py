@@ -30,7 +30,7 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(config(scheduling="distributed"), config())
         with self.assertRaisesRegex(ValueError, "Remove polling.scheduling"):
             config(scheduling="cycle")
-        for bad in [dict(max_requests_per_second=0), dict(scheduling="burst"),
+        for bad in [dict(ownership_interval_seconds=12), dict(max_requests_per_second=0), dict(scheduling="burst"),
                     dict(distribution="typo"), dict(startup_spread_seconds=-1),
                     dict(methods=dict(ipmi=dict(batch_size=True)))]:
             with self.assertRaises(ValueError):

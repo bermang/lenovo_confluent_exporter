@@ -146,7 +146,7 @@ def resolve(data) -> Config:
 
     polling = dict(batch_size=100, max_concurrent_requests=2,
                    request_timeout_seconds=20, metadata_interval_seconds=300,
-                   ownership_interval_seconds=60, idle_timeout_seconds=300)
+                   idle_timeout_seconds=300)
     overrides = data.get("polling", {})
     extra = {"scheduling", "distribution", "max_requests_per_second",
              "startup_spread_seconds", "methods"}

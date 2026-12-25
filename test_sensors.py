@@ -3,6 +3,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 
 from lenovo_exporter.config import resolve
 from lenovo_exporter.runtime import Exporter
+from lenovo_exporter.exposition import PrometheusCollector
 from lenovo_exporter.sensors import Registry, plan, decode
 from test_v2 import Fixture, poll
 
@@ -35,6 +36,7 @@ class RegistryTests(unittest.TestCase):
         self.assertIsNone(Registry().decode(reading, {"water"}))
         self.assertEqual(reg.match.cache_info().maxsize, 2048)
         for change in [dict(metric="system_power_watts"), dict(metric="client_retries"),
+                       dict(metric="scheduler_jobs_pending"), dict(metric="expired_samples"),
                        dict(match="Ambient Temp"), dict(metric="discovery_success")]:
             with self.assertRaises(ValueError):
                 Registry({"water":dict(WATER, **change)})
@@ -63,7 +65,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         await e.refresh()
         await poll(e, "sensors")
         registry = CollectorRegistry()
-        registry.register(e.snapshot)
+        registry.register(PrometheusCollector(e.snapshot))
         output = generate_latest(registry).decode()
         self.assertIn("Coolant inlet temperature in Celsius.", output)
         self.assertIn('confluent_water_inlet_temperature_celsius{node="n"} 23.0', output)
@@ -88,7 +90,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
             await poll(e, "sensors")
             self.assertEqual(pool.calls[1:], [(",".join(names), "sensors/hardware/"+path),
                                               (",".join(names[1:]), inlet)])
-            values = {s.labels["node"]:s.value for f in e.snapshot.collect() for s in f.samples
+            values = {s.labels["node"]:s.value for f in PrometheusCollector(e.snapshot).collect() for s in f.samples
                       if s.name == "confluent_inlet_temperature_celsius"}
             self.assertEqual(values, {n:21 if n != "n0" else 0 for n in names})
 

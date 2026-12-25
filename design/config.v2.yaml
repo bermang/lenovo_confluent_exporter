@@ -20,7 +20,6 @@ polling:
   max_concurrent_requests: 2
   request_timeout_seconds: 20
   metadata_interval_seconds: 300
-  ownership_interval_seconds: 60  # Collective only
   idle_timeout_seconds: 300       # Expire unused connections
 
 health:

@@ -140,7 +140,7 @@ class Stats:
 class Dispatcher:
     def __init__(self, exporter):
         self.exporter = exporter
-        self.stats = Stats(exporter.snapshot.metrics)
+        self.stats = Stats(exporter.metrics)
         self.changed = asyncio.Event()
 
     async def execute(self, key, job, due):

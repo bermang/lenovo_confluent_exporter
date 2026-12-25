@@ -6,6 +6,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 
 from lenovo_exporter.config import resolve
 from lenovo_exporter.runtime import Exporter
+from lenovo_exporter.exposition import PrometheusCollector
 from lenovo_exporter.sensors import decode, plan
 from lenovo_exporter.transport import Pool
 
@@ -46,7 +47,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         cfg = resolve(dict({"version": 2, "groups": [{"name": "compute"}]}, **kwargs))
         self.e = Exporter(cfg, self.pool)
         self.registry = CollectorRegistry()
-        self.registry.register(self.e.snapshot)
+        self.registry.register(PrometheusCollector(self.e.snapshot))
 
     def scrape(self):
         return generate_latest(self.registry).decode()

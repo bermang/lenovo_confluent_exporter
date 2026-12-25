@@ -63,7 +63,6 @@ See [the mixed interval example](config.intervals.yaml). Check the effective gro
 version: 2
 collective: true
 polling:
-  ownership_interval_seconds: 60
   metadata_interval_seconds: 300
   idle_timeout_seconds: 300
 groups:
@@ -73,6 +72,7 @@ groups:
 
 - The default is standalone mode. The existing boolean collective switch works with both config versions. In v2, use `collective: {enabled: true, manager: ctr01}` to specify a manager explicitly. Otherwise read /etc/confluent/cfg/myname. Only a missing file permits the short hostname fallback, with a warning. Empty, malformed or unreadable identities prevent collection. The name must match the Confluent attribute exactly.
 - In collective mode every discovery, health and sensor range uses `(<range>)@collective.manager==<manager>`. Parentheses apply the intersection to the entire expression. No unfiltered retry occurs. Unassigned nodes are excluded. An empty local assignment produces a warning, a zero managed node gauge and no hardware samples.
+- Collective ownership checks run every 60 seconds on a fixed timer. Standalone exporters skip them. Remove the former polling.ownership_interval_seconds key from old configurations.
 - Full refresh reads attributes/current per group. Between full refreshes, ownership checks read only nodes/ and request metadata for newly owned nodes. Coincident deadlines run one full refresh. Existing series disappear at the next successful reconciliation or earlier sample expiry. A hardware request is filtered again even if cached membership is older. New members start on their next scheduled poll.
 - Failures are tracked independently in confluent_group_discovery_success{group}. An unsuccessful collective lookup drops the affected group until ownership can be confirmed. In standalone mode a failed refresh can reuse a group's last good metadata for up to two metadata periods. Other groups continue. A partial discovery sets confluent_discovery_success to zero.
 - Positive integer seconds are required. The request timeout covers one read including at most one reconnect after a broken connection before the first response. Timeouts, partial responses and application errors are never replayed. Expired idle clients are closed before reuse and by a periodic cleanup task.
@@ -90,7 +90,8 @@ groups:
 
 Read /noderange/<range>/health/hardware once per health cycle. Extract health.value from databynode. A later sensors-only diagnostic record must not overwrite the summary. Do not emit free-form messages as labels. Accept ok, warning, critical, failed and unknown. Map unexpected states to unknown and count them. A transport error, missing summary or node error is a failed poll, separate from a reported hardware state.
 
-| Proposed metric | Meaning |
+| Metric | Meaning |
+| confluent_expired_samples{collector} | Current number of hardware samples suppressed by the age limit |
 |---|---|
 | confluent_hardware_health{node,state} | One current sample per node with the original severity codes, ok 0, warning 1, critical or failed 2, unknown 3 |
 | confluent_collection_success{node,collector} | Last completed poll succeeded (1) or failed (0) |

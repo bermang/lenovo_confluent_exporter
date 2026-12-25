@@ -4,9 +4,10 @@ import logging
 import sys
 
 import yaml
-from prometheus_client import CollectorRegistry, start_http_server
+from prometheus_client import start_http_server
 
 from .config import Loader, resolve
+from .exposition import registry_for
 from .runtime import Exporter
 
 
@@ -33,8 +34,7 @@ def main():
         from .diagnostics import diagnose
         raise SystemExit(0 if asyncio.run(diagnose(cfg)) else 1)
     exporter = Exporter(cfg)
-    registry = CollectorRegistry()
-    registry.register(exporter.snapshot)
+    registry = registry_for(exporter)
     address = args.listen or ("127.0.0.1" if cfg["version"] == 2 else "0.0.0.0")
     server, thread = start_http_server(cfg["port"], addr=address, registry=registry)
     logging.info("Serving metrics on %s port %s", address, server.server_port)

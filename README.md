@@ -31,6 +31,7 @@ address for a remote scraper. The endpoint serves plain HTTP without authenticat
 An unversioned file retains the legacy wildcard bind unless --listen is explicit.
 Do not run both services on the same port. The optional [systemd unit](lenovo-confluent-exporter.service)
 expects a readable configuration at /etc/confluent/exporter/config.v2.yaml.
+[Scrape behavior and benchmarks](design/exposition.md) cover freshness, ownership and snapshot consistency. Collective ownership now refreshes every 60 seconds. Remove `polling.ownership_interval_seconds` from older YAML files.
 The [OpenTelemetry example](otel-collector.yaml) uses local scraping and debug output.
 
 ### Verification

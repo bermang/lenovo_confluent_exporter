@@ -3,10 +3,11 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
-from prometheus_client import CollectorRegistry, generate_latest
+from prometheus_client import generate_latest
 
 from lenovo_exporter.config import resolve
 from lenovo_exporter.runtime import Exporter
+from lenovo_exporter.exposition import registry_for
 from lenovo_exporter.transport import Pool, local_manager, owned
 
 
@@ -30,7 +31,6 @@ class Groups:
 
 def config(collective=True):
     return resolve(dict(version=2, collective=collective, labels=["rack"],
-                        polling=dict(ownership_interval_seconds=12),
                         groups=[dict(name="a", sensors=["total_power"]), dict(name="b")]))
 
 
@@ -124,8 +124,7 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
         with patch("lenovo_exporter.transport.time.monotonic", return_value=p.idle[0][0]+301):
             p.expire()
         self.assertTrue(clients[1].closed)
-        reg = CollectorRegistry()
-        reg.register(Exporter(config(),p).snapshot)
+        reg = registry_for(Exporter(config(),p))
         data = generate_latest(reg)
         self.assertIn(b"confluent_client_retries_total 1.0", data)
         self.assertIn(b"confluent_client_connections_idle 0.0", data)

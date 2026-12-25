@@ -4,11 +4,14 @@ from collections import defaultdict
 import logging
 import time
 
+from prometheus_client import CollectorRegistry
+
 from .snapshot import Snapshot
 from .scheduler import Dispatcher, Job
 from .transport import Pool
 from .discovery import Discovery
 
+OWNERSHIP_INTERVAL_SECONDS = 60
 CODES = {"ok": 0, "warning": 1, "critical": 2, "failed": 2, "unknown": 3}
 
 
@@ -16,7 +19,8 @@ class Exporter:
     def __init__(self, cfg, pool=None):
         self.cfg = cfg
         self.pool = pool or Pool(cfg["polling"])
-        self.snapshot = Snapshot(cfg, getattr(self.pool, "metrics", None))
+        self.snapshot = Snapshot(cfg)
+        self.metrics = getattr(self.pool, "metrics", None) or CollectorRegistry()
         self.discovery = Discovery(cfg, self.pool)
         self.dispatcher = Dispatcher(self)
         self.legacy = cfg["version"] == 1
@@ -168,7 +172,7 @@ class Exporter:
         full = self.cfg["polling"]["metadata_interval_seconds"]
         periods = {full}
         if self.cfg["collective"]:
-            periods.add(self.cfg["polling"]["ownership_interval_seconds"])
+            periods.add(OWNERSHIP_INTERVAL_SECONDS)
         start = time.monotonic()
         timer = Job({}, {p: start + p for p in periods})
         while True:
