@@ -12,7 +12,7 @@ from lenovo_exporter.config import resolve
 from lenovo_exporter.runtime import Exporter
 from lenovo_exporter.transport import Pool
 
-ROOT = Path(__file__).resolve().parents[1] / "design/benchmarks"
+ROOT = Path(__file__).resolve().parents[1] / "docs/benchmarks"
 
 
 def profiles():

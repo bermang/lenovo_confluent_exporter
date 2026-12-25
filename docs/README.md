@@ -19,8 +19,8 @@ An explicit sensors, profiles or collect entry replaces the implicit sensor set.
 Use [the example](config.v2.yaml) for explicit defaults, optional sensors and commented examples of health-only and mixed-method groups. From the repository root, with PyYAML installed, run:
 
 ```sh
-python design/preview.py design/config.v2.yaml
-python -m unittest discover -s design
+python docs/preview.py docs/config.v2.yaml
+python -m unittest discover -s docs
 ```
 
 The preview validates v2 YAML offline. To keep older files, use [the standalone v1 exporter](../v1/README.md). See the [migration guide](migration.md) for conversion examples and metric names.
@@ -28,7 +28,7 @@ The preview validates v2 YAML offline. To keep older files, use [the standalone 
 ## Polling intervals and reusable sensor profiles
 
 See [the mixed interval example](config.intervals.yaml). Check the effective group settings locally with
-`python -m lenovo_exporter --check-config -f design/config.intervals.yaml`. This expands profiles before node discovery. Actual overlaps are resolved against Confluent group membership at runtime.
+`python -m lenovo_exporter --check-config -f docs/config.intervals.yaml`. This expands profiles before node discovery. Actual overlaps are resolved against Confluent group membership at runtime.
 
 | Global key | Group override | Default |
 |---|---|---|
@@ -119,7 +119,7 @@ See [config.categories.yaml](config.categories.yaml) for custom_sensors. Each ke
 Run a one-shot audit on the configured nodes, respecting collective ownership:
 
 ```sh
-python -m lenovo_exporter -f design/config.categories.yaml --diagnose-sensors
+python -m lenovo_exporter -f docs/config.categories.yaml --diagnose-sensors
 ```
 
 This triggers a full sensor sweep even for health-only groups. It returns JSON with numeric readings that have no recognized name/unit pair or collide, without exporting them as labels. Null readings are skipped. A failed discovery or incomplete request exits nonzero. An unmapped name alone does not indicate a failed API call. In normal operation the exporter drops conflicting series and increments confluent_sensor_conflicts_total. The bounded cache holds up to 2048 name/unit matches per registry. It never caches numeric measurements.

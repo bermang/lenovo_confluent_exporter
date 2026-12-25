@@ -1,21 +1,45 @@
 # Lenovo Confluent Prometheus Exporter
 
-Collect hardware health and sensor readings from a Lenovo Confluent 4.x manager and expose them at `/metrics` for Prometheus or the OpenTelemetry Collector.
+**v2 alpha** · [Configuration](docs/config.v2.yaml) · [Sensor catalog](docs/sensors.md) · [Operations](docs/install.md) · [Code walkthrough](docs/WALKTHROUGH.md)
 
-**v2 alpha** · [Installation and systemd](design/install.md) · [Annotated configuration](design/config.v2.yaml) · [Sensor catalog](design/sensors.md) · [Code walkthrough](design/WALKTHROUGH.md)
+Monitor hardware health, power and temperatures through Lenovo Confluent 4.x. Run the exporter on the Confluent manager and scrape `/metrics` with Prometheus or the OpenTelemetry Collector.
 
-The v2 package requires `version: 2`. See the [migration guide](design/migration.md) to update an existing installation. To keep your current YAML and metric names, use the [standalone v1 exporter](v1/README.md) or the [original v1 source](https://github.com/bermang/lenovo_confluent_exporter/tree/bac8c1bd27888f86f93842a817c8239f1538f625).
+- Collect IPMI and Redfish readings in the same group without storing BMC credentials in the exporter.
+- Poll hardware in the background and serve each scrape from one consistent snapshot.
+- Filter nodes by collective ownership and add labels from Confluent attributes.
+- Alert separately on hardware faults and collection failures.
 
-## Quick start
-
-Run the exporter on a Confluent manager with Python 3.10 or newer, the Lenovo async client and access to `/var/run/confluent/api.sock`. From the repository root, run the following as root for a new installation.
-
-```sh
-python3 -m venv /opt/lenovo-exporter
-/opt/lenovo-exporter/bin/python -m pip install .
+```mermaid
+flowchart LR
+    B[Managed nodes] -->|IPMI or Redfish| C[Confluent manager]
+    C -->|Local API socket| E[Exporter]
+    E -->|/metrics| P[Prometheus]
+    E -->|/metrics| O[OpenTelemetry Collector]
 ```
 
-Create `/etc/confluent/exporter/config.v2.yaml` and make it readable by the `confluent` account. Replace `compute` with a Confluent group or node range.
+Arrows show data flow. Either scraper can pull from the same endpoint.
+
+**Coming from v1?** The `version: 2` field identifies the YAML format. The v2 exporter requires a new configuration. Follow the [migration guide](docs/migration.md) or keep your existing YAML and metric names with the [standalone v1 exporter](v1/README.md). The [original v1 source](https://github.com/bermang/lenovo_confluent_exporter/tree/bac8c1bd27888f86f93842a817c8239f1538f625) is also available.
+
+## Install on a Confluent manager
+
+For a new installation, run these commands as root. You need Git, Python 3.10 or newer with venv support, systemd and the Lenovo Confluent async client. The `confluent` account needs access to `/var/run/confluent/api.sock`.
+
+```sh
+git clone --branch v2 https://github.com/bermang/lenovo_confluent_exporter.git
+cd lenovo_confluent_exporter
+python3 -m venv /opt/lenovo-exporter
+/opt/lenovo-exporter/bin/python -m pip install .
+/opt/lenovo-exporter/bin/python -m pip check
+
+install -d -o root -g confluent -m 0750 /etc/confluent/exporter
+cfg=/etc/confluent/exporter/config.v2.yaml
+if [ ! -e "$cfg" ]; then
+    install -o root -g confluent -m 0640 docs/config.v2.yaml "$cfg"
+fi
+```
+
+Edit `/etc/confluent/exporter/config.v2.yaml`. Replace `compute` with a Confluent group or node range. This minimal file uses the same defaults as the [annotated configuration](docs/config.v2.yaml).
 
 ```yaml
 version: 2
@@ -23,26 +47,70 @@ groups:
   - name: compute
 ```
 
-By default, the exporter polls system power, inlet temperature and average CPU temperature every 30 seconds. Hardware health runs every 60 seconds. For health alone, set `sensors: []` on the group.
+## Start and verify
 
-Validate the file and start the exporter in the foreground.
+From the repository root, validate the YAML as the service account, then install and start the service.
 
 ```sh
 runuser -u confluent -- /opt/lenovo-exporter/bin/lenovo-confluent-exporter --check-config
-runuser -u confluent -- /opt/lenovo-exporter/bin/lenovo-confluent-exporter
-```
-
-After the first poll, check the endpoint from another terminal.
-
-```sh
+systemd-analyze verify "$PWD/lenovo-confluent-exporter.service"
+install -o root -g root -m 0644 lenovo-confluent-exporter.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl start lenovo-confluent-exporter
+systemctl status lenovo-confluent-exporter --no-pager
+journalctl -u lenovo-confluent-exporter -n 20 --no-pager
 curl -fsS http://127.0.0.1:13101/metrics
 ```
 
-The listener defaults to loopback and serves plain HTTP without authentication. For remote scraping, choose a management address with `--listen` and restrict access. See the [systemd unit](lenovo-confluent-exporter.service) and [OpenTelemetry example](otel-collector.yaml). Only one service can use the same address and port.
+Validation runs offline. Allow a full polling interval plus request time, then check that `confluent_managed_nodes` matches the expected count and the failure gauges are zero. To start automatically at boot, run `systemctl enable lenovo-confluent-exporter`.
 
-## Optional node labels
+After YAML changes, repeat the configuration check and run `systemctl restart lenovo-confluent-exporter`. Follow logs with `journalctl -fu lenovo-confluent-exporter`.
 
-Every node metric includes `node`. To group readings by rack or node type, set the corresponding attributes in Confluent. Replace `node01` with your node or range. The first two commands set values and the third displays them.
+## Configure collection
+
+The default group polls system power, inlet temperature and average CPU temperature every 30 seconds. Hardware health runs independently every 60 seconds and has scheduling priority.
+
+This example keeps the defaults for `compute` and adds CPU power and fan speeds for `gpu` at a shorter interval. Replace both names with local groups.
+
+```yaml
+version: 2
+collective: false
+
+labels:
+  - rack
+  - nodetype
+
+health:
+  enabled: true
+  interval_seconds: 60
+
+sensors:
+  interval_seconds: 30
+  strategy: auto
+
+groups:
+  - name: compute
+
+  - name: gpu
+    interval_seconds: 15
+    sensors:
+      - total_power
+      - inlet_temp
+      - avg_cpu_temp
+      - cpu_power
+      - fan_speed
+```
+
+- An explicit sensor list replaces the default three. Use `sensors: []` for health alone or `health: false` to disable health for a group. See all 18 selectors in the [sensor catalog](docs/sensors.md).
+- Overlapping groups use the shortest interval for each reading. Polling spreads requests across the interval with up to 100 nodes per batch and two concurrent requests by default.
+- `auto` chooses a strategy per node. If a Redfish bulk read already contains one valid ambient reading, the exporter uses it for inlet temperature. Otherwise it requests normalized inlet temperature. System power stays normalized.
+- Set `collective: true` to monitor only nodes assigned to the local manager. The exporter excludes unassigned nodes and checks ownership every 60 seconds.
+
+See [categories and custom sensors](docs/config.categories.yaml), [profiles and intervals](docs/config.intervals.yaml) and the [IPMI and Redfish comparison](docs/benchmarks/strategies.md).
+
+### Optional node labels
+
+Every node metric includes `node`. Extra labels are off by default. For each name under `labels`, the exporter reads `custom.labels.<name>` from Confluent. The first two commands set attributes for the example above. The third displays them.
 
 ```sh
 nodeattrib node01 custom.labels.rack=rack01
@@ -50,40 +118,75 @@ nodeattrib node01 custom.labels.nodetype=compute
 nodeattrib node01 custom.labels.rack custom.labels.nodetype
 ```
 
-Add the label names at the top level of the YAML, alongside `groups`. Leave off the `custom.labels.` prefix.
+Replace `node01` with your node or range. Attribute values refresh during discovery every 300 seconds by default. A label with no values across monitored nodes is omitted. Choose stable values because each change creates a new time series.
 
-```yaml
-labels:
-  - rack
-  - nodetype
-```
+## Metrics and failures
 
-Restart the exporter after changing the YAML. A power reading might then look like this.
+| Metric | Meaning |
+|---|---|
+| `confluent_system_power_watts` | Whole-system power in watts |
+| `confluent_inlet_temperature_celsius` | Inlet air temperature in degrees Celsius |
+| `confluent_cpu_average_temperature_celsius` | Average CPU temperature in degrees Celsius |
+| `confluent_hardware_health` | 0 OK, 1 warning, 2 critical or failed, 3 unknown |
+| `confluent_collection_failed` | 1 for an outstanding collection failure, otherwise 0 |
+| `confluent_collection_timeout` | 1 for an outstanding timeout, otherwise 0 |
+| `confluent_managed_nodes` | Number of monitored nodes |
+| `confluent_discovery_failed` | 1 if discovery failed, otherwise 0 |
+
+Example excerpt from `/metrics` with optional labels enabled.
 
 ```prometheus
 confluent_system_power_watts{node="node01",nodetype="compute",rack="rack01"} 420.0
+confluent_inlet_temperature_celsius{node="node01",nodetype="compute",rack="rack01"} 23.0
+confluent_hardware_health{node="node01",nodetype="compute",rack="rack01",state="ok"} 0.0
+confluent_collection_failed{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 0.0
+confluent_collection_timeout{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 0.0
 ```
 
-The exporter refreshes attribute values during discovery, every 300 seconds by default. A label with no values across the monitored nodes is omitted. Choose stable attributes because changing a label value creates a new time series.
+After the first poll, failure and timeout gauges remain visible for each node and collector. A failed read removes the affected measurement immediately. Other successful readings remain available. If polling stalls, each reading expires after three of its own intervals, normally 90 seconds for sensors and 180 seconds for health.
 
-## Collection settings
+Use `--detailed-metrics` for latency histograms and scheduler diagnostics. See [failure reasons and expiry](docs/exposition.md).
 
-- **Sensors.** The [annotated YAML](design/config.v2.yaml) lists all 18 selectors. Explicit selections replace the default three. Combine [categories and custom mappings](design/config.categories.yaml) with [profiles and group intervals](design/config.intervals.yaml).
-- **IPMI and Redfish.** `auto` chooses a strategy per node. A Redfish bulk read can supply inlet temperature when it contains one valid ambient reading. Otherwise the exporter requests normalized inlet temperature. System power stays normalized. See the [live comparison](design/benchmarks/strategies.md).
-- **Polling.** Distributed polling uses batches of up to 100 nodes and two concurrent requests by default. Both limits can be overridden per method.
-- **Collectives.** Set `collective: true` to monitor only nodes assigned to the local manager. Unassigned nodes are excluded. Ownership is checked every 60 seconds.
+## Prometheus
 
-## Monitoring and failures
+The [systemd unit](lenovo-confluent-exporter.service) listens on loopback. For Prometheus on the same host, merge these entries into `prometheus.yml`.
 
-After the first poll, each node and collector has two gauges. `confluent_collection_failed` reports an outstanding failure and `confluent_collection_timeout` reports a timeout. Both are zero when healthy.
+```yaml
+scrape_configs:
+  - job_name: lenovo-confluent
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["127.0.0.1:13101"]
 
-A failed read removes the affected measurement immediately. If polling stalls, a reading expires after three of its polling intervals. Use `--detailed-metrics` for latency histograms and additional scheduler diagnostics. See [failure reasons and expiry](design/exposition.md) and the [compact metrics comparison](design/benchmarks/compact.md).
+rule_files:
+  - confluent.rules.yml
+```
 
-When upgrading from an earlier v2 alpha, remove `polling.scheduling`, `polling.ownership_interval_seconds`, `max_age_seconds` and `health_max_age_seconds`. Replace `confluent_collection_success == 0` with `confluent_collection_failed == 1` in alert rules.
+For remote scraping, change `--listen` in the service to a management address, reload systemd, restart the exporter and update the target. The endpoint serves plain HTTP without authentication. Restrict access to trusted scrapers.
+
+Save the following as `confluent.rules.yml` alongside `prometheus.yml`, then validate and reload Prometheus. The first alert detects an unreachable exporter. The second detects persistent collection failures even when the exporter responds.
+
+```yaml
+groups:
+  - name: confluent
+    rules:
+      - alert: ConfluentExporterDown
+        expr: up{job="lenovo-confluent"} == 0
+        for: 2m
+      - alert: ConfluentCollectionFailed
+        expr: confluent_collection_failed{job="lenovo-confluent"} == 1
+        for: 2m
+```
+
+## OpenTelemetry
+
+Use a Collector distribution with the Prometheus receiver. The receiver scrapes the same endpoint and passes readings into the metrics pipeline. No exporter configuration change is needed.
+
+The [complete Collector example](otel-collector.yaml) uses the debug exporter for local testing. Replace it with your backend exporter in both the exporter definition and the metrics pipeline for production.
 
 ## How the code works
 
-The exporter runs two independent jobs. A background poller reads Confluent and updates an in-memory snapshot. The HTTP server answers each scrape from that snapshot, so opening a dashboard does not trigger another hardware read.
+A background poller updates an in-memory snapshot. Each HTTP scrape reads one consistent view without triggering hardware requests.
 
 | Step | Code | What happens |
 |---|---|---|
@@ -97,7 +200,7 @@ The exporter runs two independent jobs. A background poller reads Confluent and 
 
 To follow one measurement, look up `total_power` in [sensors.py](lenovo_exporter/sensors.py). The poller requests `normalized/total_power` and publishes `confluent_system_power_watts`. If one node times out, the next scrape omits that node's power reading and shows its timeout gauge at 1. Other nodes keep their successful readings.
 
-For a step-by-step trace, see the [developer walkthrough](design/WALKTHROUGH.md) and [snapshot and expiry rules](design/exposition.md).
+For a step-by-step trace, see the [developer walkthrough](docs/WALKTHROUGH.md) and [snapshot and expiry rules](docs/exposition.md).
 
 ## Verification
 
@@ -105,7 +208,7 @@ Run both test suites from the repository root.
 
 ```sh
 python -m unittest
-python -m unittest discover -s design
+python -m unittest discover -s docs
 ```
 
-Live tests on Confluent 4.0.4 covered six nodes, mixed sensor collection, health polling and exclusion of unassigned nodes. Reassignment and timeouts were simulated. See the [benchmarks](design/benchmarks/README.md) for results and assumptions. Multi-manager failover and live fleet capacity remain unverified.
+Live validation covered six nodes on Confluent 4.0.4. See the [benchmark notes](docs/benchmarks/README.md) for test coverage, simulations and limitations.

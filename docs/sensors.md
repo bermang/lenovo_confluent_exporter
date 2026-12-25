@@ -80,8 +80,8 @@ Hardware health uses `confluent_hardware_health{node,state}`. Its numeric codes 
 ## Verification
 
 ```sh
-python -m lenovo_exporter -f design/config.v2.yaml --check-config
-python -m lenovo_exporter -f design/config.v2.yaml --diagnose-sensors
+python -m lenovo_exporter -f docs/config.v2.yaml --check-config
+python -m lenovo_exporter -f docs/config.v2.yaml --diagnose-sensors
 ```
 
 The first command expands the settings offline. The second makes a live raw sensor sweep and reports unmapped numeric names and conflicts. Raw sensor names and normalized paths can differ. Check the actual /metrics output for the selected observations. See [custom mappings](config.categories.yaml) for adding a site-specific scalar.

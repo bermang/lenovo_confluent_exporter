@@ -3,7 +3,7 @@
 Start in the repository root. These commands use local fixtures, so they work without a management server. Install the package dependencies first.
 
 ```sh
-python -m lenovo_exporter --check-config -f design/config.v2.yaml
+python -m lenovo_exporter --check-config -f docs/config.v2.yaml
 python -m unittest -v test_v2.RuntimeTests.test_unsupported_and_zero
 python -m unittest -v test_v2.RuntimeTests.test_health_split_and_expiry
 ```
@@ -52,7 +52,7 @@ An unsupported sensor behaves differently. A node-level 404 suppresses retries f
 
 | Goal | Edit first | Check |
 |---|---|---|
-| Adjust default intervals | config.py | design/test_preview.py |
+| Adjust default intervals | config.py | docs/test_preview.py |
 | Recognize a new spelling or unit | sensors.py BUILTINS and Registry.decode | test_planner_and_units |
 | Change request batching | scheduler.py batches_for | test_ownership_and_overlap |
 | Change timeout recovery | transport.py Pool.request | test_timeout_partial_and_reconnect |

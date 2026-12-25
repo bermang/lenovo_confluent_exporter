@@ -14,7 +14,7 @@ python3 -m venv /opt/lenovo-exporter
 install -d -o root -g confluent -m 0750 /etc/confluent/exporter
 cfg=/etc/confluent/exporter/config.v2.yaml
 if [ ! -e "$cfg" ]; then
-    install -o root -g confluent -m 0640 design/config.v2.yaml "$cfg"
+    install -o root -g confluent -m 0640 docs/config.v2.yaml "$cfg"
 fi
 ```
 

@@ -114,7 +114,7 @@ def resolve(data) -> Config:
     version = data.get("version")
     check(type(version) is int and version == 2,
           "This exporter requires version: 2. For old configurations use the standalone "
-          "exporter in v1/ or follow design/migration.md." + location(data, "version"))
+          "exporter in v1/ or follow docs/migration.md." + location(data, "version"))
     result = dict(version=version, port=data.get("port", 13101),
                   collective=data.get("collective", False), groups=[])
     check(type(result["port"]) is int and 1 <= result["port"] <= 65535, "Invalid port" + location(data, "port"))

@@ -1,4 +1,8 @@
-# Scheduler comparison on ctr01
+# Validation and benchmarks
+
+Live tests on Confluent 4.0.4 covered six nodes, mixed sensor collection, health polling and exclusion of unassigned nodes. Reassignment and timeouts were simulated. Multi-manager failover and live fleet capacity remain unverified.
+
+## Scheduler comparison on ctr01
 
 The original comparison and commands below refer to commit ed5b76c. Current tools run distributed scheduling only. The basic benchmark now defaults to 100 nodes per batch, two slots and up to 2,000 nodes.
 
