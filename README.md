@@ -26,7 +26,7 @@ Arrows show data flow. Either scraper can pull from the same endpoint.
 For a new installation, run these commands as root. You need Git, Python 3.10 or newer with venv support, systemd and the Lenovo Confluent async client. The `confluent` account needs access to `/var/run/confluent/api.sock`.
 
 ```sh
-git clone --branch v2 https://github.com/bermang/lenovo_confluent_exporter.git
+git clone https://github.com/bermang/lenovo_confluent_exporter.git
 cd lenovo_confluent_exporter
 python3 -m venv /opt/lenovo-exporter
 /opt/lenovo-exporter/bin/python -m pip install .

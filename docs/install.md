@@ -4,7 +4,7 @@ The package uses Python 3.10 or newer, PyYAML, prometheus-client and the local L
 
 ## First installation
 
-Run as root on a manager from a clean checkout. For Ubuntu, install the matching python3-venv package first if necessary. Use an existing v2 checkout or clone with `git clone --branch v2 https://github.com/bermang/lenovo_confluent_exporter.git`. Run the remaining commands in the repository root.
+Run as root on a manager from a clean checkout. For Ubuntu, install the matching python3-venv package first if necessary. Use an existing v2 checkout or clone with `git clone https://github.com/bermang/lenovo_confluent_exporter.git`. Run the remaining commands in the repository root.
 
 ```sh
 python3 -m venv /opt/lenovo-exporter
