@@ -9,7 +9,6 @@ collective: false          # Set true on collective members to exclude unassigne
 labels: [rack, nodetype]
 
 polling:
-  scheduling: distributed       # cycle also available
   distribution: hash            # sorted or rack (requires rack label)
   # startup_spread_seconds: 15  # Default 1s for single-batch lanes, full intervals otherwise
   # max_requests_per_second: 8  # Optional global request pacing
@@ -17,7 +16,7 @@ polling:
   #   redfish:
   #     batch_size: 16
   #     max_concurrent_requests: 1
-  batch_size: 32
+  batch_size: 100
   max_concurrent_requests: 2
   request_timeout_seconds: 20
   metadata_interval_seconds: 300

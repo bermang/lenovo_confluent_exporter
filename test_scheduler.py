@@ -24,9 +24,12 @@ def members(count=128):
 
 class SchedulerTests(unittest.TestCase):
     def test_defaults_and_validation(self):
-        self.assertEqual(config()["polling"]["scheduling"], "distributed")
-        self.assertEqual(resolve(dict(groups=[dict(name="a", sensors=["health"])]))
-                         ["polling"]["scheduling"], "cycle")
+        settings = config()["polling"]
+        self.assertEqual(settings["batch_size"], 100)
+        self.assertEqual(settings["max_concurrent_requests"], 2)
+        self.assertEqual(config(scheduling="distributed"), config())
+        with self.assertRaisesRegex(ValueError, "Remove polling.scheduling"):
+            config(scheduling="cycle")
         for bad in [dict(max_requests_per_second=0), dict(scheduling="burst"),
                     dict(distribution="typo"), dict(startup_spread_seconds=-1),
                     dict(methods=dict(ipmi=dict(batch_size=True)))]:

@@ -45,7 +45,7 @@ def options(cfg, method):
 
 
 def batches_for(cfg, method, members):
-    """Use the same ordering and method limits for either scheduler."""
+    """Split a method group using its configured order and batch limit."""
     size, _ = options(cfg, method)
     names = ordered(members, cfg)
     return [{n: members[n] for n in names[i:i + size]}

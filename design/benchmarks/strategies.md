@@ -4,7 +4,7 @@ On ctr01 the Confluent 4.0.4 hardwaremanagement plugins ipmi.py and redfish.py c
 
 ## Measurements
 
-Three nodes per method, one range at a time. Mean elapsed milliseconds per three-node sensor sweep across two trials in reverse order. Each pair starts after 33 idle seconds. Repeat is immediate. Cache state is inferred from timing. No service restart or cache invalidation. These are experimental path combinations for power and inlet, independent of the production strategy names. The exporter retains normalized reads for these selectors.
+Three nodes per method, one range at a time. Mean elapsed milliseconds per three-node sensor sweep across two trials in reverse order. Each pair starts after 33 idle seconds. Repeat is immediate. Cache state is inferred from timing. No service restart or cache invalidation. These are experimental path combinations for power and inlet, independent of the production strategy names. The measurements predate conditional bulk inlet reuse. The current replay script runs only distributed scheduling.
 
 | Plan | Paths under sensors/hardware | IPMI idle / repeat | Redfish idle / repeat |
 |---|---|---:|---:|

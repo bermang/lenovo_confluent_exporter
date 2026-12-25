@@ -26,4 +26,4 @@ Median elapsed time for the first raw sweep was 4.660 s. The three normalized re
 
 ## Decision
 
-Retain the three dedicated Confluent normalized endpoints under every strategy. These checks do not establish equivalence. Consolidate raw reads where their category is already requested. On three IPMI hosts the category and named CPU/memory readings matched in watts in a separate check. That result does not guarantee the same coverage on every firmware version.
+This original recommendation to keep all three normalized endpoints was revised for Redfish inlet after [bracketed tests](benchmarks/strategies.md). These checks do not establish equivalence. Consolidate raw reads where their category is already requested. On three IPMI hosts the category and named CPU/memory readings matched in watts in a separate check. That result does not guarantee the same coverage on every firmware version.

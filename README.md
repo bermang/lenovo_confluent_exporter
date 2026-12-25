@@ -4,7 +4,11 @@
 
 ## v2 alpha
 
-Choose [sensor categories and custom mappings](design/config.categories.yaml) or individual sensors. See the [Redfish comparison](design/redfish-comparison.md) for why the normalized readings keep their dedicated endpoints.
+Choose [sensor categories and custom mappings](design/config.categories.yaml) or individual sensors. See the [Redfish tests](design/benchmarks/strategies.md) for the bulk inlet temperature comparison.
+
+The package now uses distributed scheduling only. Remove `polling.scheduling: cycle` from existing YAML. Explicit `distributed` remains accepted. The default batch size is 100 nodes with two concurrent range requests. Existing size and concurrency overrides still apply.
+
+For v2 Redfish nodes, a due inlet reading can reuse a single valid Ambient Temp in Celsius from an existing temperature or full bulk request. Otherwise the exporter requests normalized inlet temperature. Power stays normalized.
 
 [Example with group intervals, strategies and reusable profiles](design/config.intervals.yaml)
 

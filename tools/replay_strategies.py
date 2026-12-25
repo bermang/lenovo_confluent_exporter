@@ -1,4 +1,4 @@
-"""Replay observed path durations through both schedulers and shared admission."""
+"""Replay observed path durations through distributed scheduling and shared admission."""
 import asyncio
 from collections import Counter
 import csv
@@ -34,9 +34,9 @@ def profiles():
                 yield method, state, plan, statistics.mean(times), list(map(statistics.mean, zip(*samples)))
 
 
-async def simulate(method, health, paths, count, size, slots, mode):
+async def simulate(method, health, paths, count, size, slots):
     cfg = resolve(dict(version=2, groups=[dict(name="sim", sensors=["total_power"])],
-                       polling=dict(batch_size=size, max_concurrent_requests=slots, scheduling=mode)))
+                       polling=dict(batch_size=size, max_concurrent_requests=slots)))
     nodes = {f"n{i}": {"hardwaremanagement.method": {"value": method}} for i in range(count)}
     done = Counter()
     seen = set()
@@ -87,14 +87,13 @@ def main():
                  (2000,3,2), (2000,32,2), (2000,32,4), (2000,100,1), (2000,100,2), (2000,100,4),
                  (2000,100,5), (2000,100,6), (50000,32,2)]
         for count, size, slots in cases:
-            for mode in ("distributed", "cycle"):
-                loop = Clock()
-                try:
-                    with patch("time.monotonic", loop.time):
-                        result = loop.run_until_complete(simulate(method, health, paths, count, size, slots, mode))
-                    writer.writerow([method,state,plan,count,size,slots,mode,*result])
-                finally:
-                    loop.close()
+            loop = Clock()
+            try:
+                with patch("time.monotonic", loop.time):
+                    result = loop.run_until_complete(simulate(method, health, paths, count, size, slots))
+                writer.writerow([method,state,plan,count,size,slots,"distributed",*result])
+            finally:
+                loop.close()
 
 
 if __name__ == "__main__":

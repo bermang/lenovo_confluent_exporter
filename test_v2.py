@@ -10,6 +10,20 @@ from lenovo_exporter.sensors import decode, plan
 from lenovo_exporter.transport import Pool
 
 
+async def poll(exporter, kind, due=None):
+    """Run matching real dispatcher jobs once without waiting for timers."""
+    from lenovo_exporter.scheduler import build
+    loop = asyncio.get_running_loop()
+    for key, jobs in build(exporter.cfg, exporter.snapshot.nodes, loop.time()):
+        if key[0] == kind:
+            for job in jobs:
+                periods = set(job.deadlines)
+                if due is not None:
+                    periods &= due
+                if periods:
+                    await exporter.dispatcher.execute(key, job, periods)
+
+
 class Fixture:
     def __init__(self):
         self.calls = []
@@ -42,9 +56,9 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await self.e.refresh()
         self.pool.records["health/hardware"] = [
             ("n1", {"health": {"value":"critical"}}), ("n1", {"sensors":[]})]
-        await self.e.cycle("health")
+        await poll(self.e, "health")
         self.pool.records["health/hardware"] = [("n1", {"error": "timeout"})]
-        await self.e.cycle("health")
+        await poll(self.e, "health")
         count = len(self.pool.calls)
         self.assertIn('state="critical"} 2.0', self.scrape())
         self.assertIn('collector="health",node="n1",rack="r1"} 0.0', self.scrape())
@@ -58,7 +72,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                                           dict(name="b", sensors=["mem_power"], health=False)])
         with patch("lenovo_exporter.transport.local_manager", return_value="ctr01"):
             await self.e.refresh()
-            await self.e.cycle("sensors")
+            await poll(self.e, "sensors")
             self.assertEqual(self.pool.calls.count(("(n1)@collective.manager==ctr01","sensors/hardware/all/all")), 1)
             self.assertTrue(self.e.snapshot.nodes["n1"]["health"])
             self.pool.records["attributes/current"][1][1]["collective.manager"]["value"] = "other"
@@ -74,14 +88,14 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         path = "sensors/hardware/energy/dc_energy"
         self.pool.records[path] = [("n1", {"error":"missing","errorcode":404})]
         for _ in range(2):
-            await self.e.cycle("sensors")
+            await poll(self.e, "sensors")
         self.assertEqual(self.pool.calls.count(("n1", path)), 1)
         self.assertIn('confluent_system_power_watts{node="n1"} 0.0', self.scrape())
         self.assertIn('selector="dc_energy"', self.scrape())
         self.assertNotIn("health", self.scrape())
         self.pool.records["sensors/hardware/normalized/total_power"] = [
             ("n1", {"sensors":[{"value":None}]})]
-        await self.e.cycle("sensors")
+        await poll(self.e, "sensors")
         self.assertNotIn("confluent_system_power_watts", self.scrape())
 
     async def test_legacy(self):
@@ -89,8 +103,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await self.e.refresh()
         self.pool.records["sensors/hardware/power/cpu_power"] = [
             ("n1", {"sensors":[{"name":"CPU Power","value":42,"units":"W"}]})]
-        await self.e.cycle("sensors")
-        await self.e.cycle("health")
+        await poll(self.e, "sensors")
+        await poll(self.e, "health")
         self.assertIn('health{node="n1",state="error"} 3.0',self.scrape())
         self.assertIn('cpu_energy_watts{node="n1"} 42.0',self.scrape())
 

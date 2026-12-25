@@ -1,3 +1,4 @@
+from test_v2 import poll
 import asyncio
 import unittest
 from unittest.mock import patch
@@ -40,14 +41,14 @@ class OwnershipTests(unittest.IsolatedAsyncioTestCase):
         await e.refresh()
         self.assertEqual(e.snapshot.nodes["n1"]["labels"], ("R1",))
         self.assertNotIn("custom.labels.extra", e.discovery.cache["a"][1]["n1"])
-        await e.cycle("health")
-        await e.cycle("sensors")
+        await poll(e, "health")
+        await poll(e, "sensors")
         self.assertIn(("(n1,n2,n3)@collective.manager==ctr01", "health/hardware"), pool.calls)
         self.assertIn(("(n1,n2)@collective.manager==ctr01",
                        "sensors/hardware/normalized/total_power"), pool.calls)
         pool.calls.clear()
         pool.nodes["a"] = ["n2", "n4"]
-        await e.cycle("metadata", {12})
+        await e.refresh(ownership_only=True)
         self.assertEqual(set(e.snapshot.nodes), {"n2","n3","n4"})
         self.assertNotIn(("n1","health"), e.snapshot.records)
         self.assertEqual(pool.calls, [(owned("a","ctr01"),"nodes/"),

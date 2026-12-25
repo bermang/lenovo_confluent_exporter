@@ -144,7 +144,7 @@ def resolve(data) -> Config:
         check(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", label)
               and not label.startswith("__") and label not in RESERVED, f"Invalid label {label}" + location(data, "labels"))
 
-    polling = dict(batch_size=32, max_concurrent_requests=2,
+    polling = dict(batch_size=100, max_concurrent_requests=2,
                    request_timeout_seconds=20, metadata_interval_seconds=300,
                    ownership_interval_seconds=60, idle_timeout_seconds=300)
     overrides = data.get("polling", {})
@@ -156,10 +156,10 @@ def resolve(data) -> Config:
     for key in ("max_requests_per_second", "startup_spread_seconds"):
         polling[key] = (positive(overrides[key], f"polling.{key}", overrides, key)
                         if key in overrides else None)
-    mode = overrides.get("scheduling", "distributed" if version == 2 else "cycle")
-    check(mode in ("distributed", "cycle"), "Expected distributed or cycle scheduling")
-    polling["scheduling"] = mode
-    order = overrides.get("distribution", "hash" if mode == "distributed" else "sorted")
+    # Accept existing explicit distributed configs during migration.
+    check(overrides.get("scheduling", "distributed") == "distributed",
+          "Only distributed scheduling is supported. Remove polling.scheduling")
+    order = overrides.get("distribution", "hash")
     check(order in ("hash", "sorted", "rack"), "Expected hash, sorted or rack distribution")
     check(order != "rack" or "rack" in result["labels"], "Rack distribution needs the rack label")
     polling["distribution"] = order

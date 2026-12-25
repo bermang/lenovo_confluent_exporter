@@ -8,7 +8,7 @@ import yaml
 from lenovo_exporter.config import Loader, resolve
 from lenovo_exporter.runtime import Exporter
 from lenovo_exporter.sensors import SENSORS
-from test_v2 import Fixture
+from test_v2 import Fixture, poll
 
 
 class ConfigTests(unittest.TestCase):
@@ -65,51 +65,50 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
         return {s.name: s.value for f in self.e.snapshot.collect() for s in f.samples}
 
     async def test_overlap_and_per_selector_expiry(self):
-        await self.e.cycle("sensors", {10, 30})
+        await poll(self.e, "sensors", {10, 30})
         self.assertEqual(self.pool.calls.count(("n", self.path)), 1)
         self.pool.records[self.path][0][1]["sensors"][1]["value"] = 99
-        await self.e.cycle("sensors", {10})
+        await poll(self.e, "sensors", {10})
         self.assertEqual(self.values()["confluent_memory_power_watts"], 20)
         with patch("lenovo_exporter.snapshot.time.monotonic",
                    return_value=self.e.snapshot.discovered + 40):
             samples = self.values()
             self.assertNotIn("confluent_cpu_power_watts", samples)
             self.assertIn("confluent_memory_power_watts", samples)
-        await self.e.cycle("health", {60})
+        await poll(self.e, "health", {60})
         self.assertNotIn(("n","health/hardware"), self.pool.calls)
-        await self.e.cycle("health", {15})
+        await poll(self.e, "health", {15})
         self.assertIn(("n","health/hardware"), self.pool.calls)
 
     async def test_failure_survives_unrelated_success(self):
         self.pool.records[self.path] = [("n", {"error": "timeout"})]
-        await self.e.cycle("sensors", {30})
+        await poll(self.e, "sensors", {30})
         self.pool.records[self.path] = [("n", {"sensors": []})]
-        await self.e.cycle("sensors", {10})
+        await poll(self.e, "sensors", {10})
         self.assertEqual(self.values()["confluent_collection_success"], 0)
-        await self.e.cycle("sensors", {30})
+        await poll(self.e, "sensors", {30})
         self.assertEqual(self.values()["confluent_collection_success"], 1)
 
-    async def test_coincident_deadlines_and_overrun(self):
-        # A slow initial poll crosses the 10 second deadline. Skip that
-        # repeat and still batch both schedules at t=30.
+    async def test_refresh_coincidence_and_overrun(self):
+        self.cfg["collective"] = True
+        self.cfg["polling"].update(metadata_interval_seconds=30, ownership_interval_seconds=10)
         clock = [0]
         calls = []
 
         async def sleep(delay):
             clock[0] += delay
-            if clock[0] > 30:
+            if clock[0] > 40:
                 raise asyncio.CancelledError()
 
-        async def cycle(kind, due):
-            calls.append((clock[0], due))
+        async def refresh(ownership_only):
+            calls.append((clock[0], ownership_only))
             if len(calls) == 1:
                 clock[0] += 12
 
-        with patch("lenovo_exporter.runtime.time") as timer, \
-                patch("lenovo_exporter.runtime.asyncio.sleep", sleep), \
-                patch.object(self.e, "cycle", cycle):
+        with patch("lenovo_exporter.runtime.time") as timer, patch(
+                "lenovo_exporter.runtime.asyncio.sleep", sleep), patch.object(self.e, "refresh", refresh):
             timer.monotonic.side_effect = lambda: clock[0]
             with self.assertRaises(asyncio.CancelledError):
-                await self.e.periodic("sensors", {10, 30})
-        self.assertEqual(calls, [(0, {10, 30}), (20, {10}), (30, {10, 30})])
-        self.assertEqual(self.e.snapshot.overruns["sensors"], 1)
+                await self.e.refresh_metadata()
+        self.assertEqual(calls, [(10, True), (30, False), (40, True)])
+        self.assertEqual(self.e.snapshot.overruns["metadata"], 1)

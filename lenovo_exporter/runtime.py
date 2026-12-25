@@ -5,8 +5,7 @@ import logging
 import time
 
 from .snapshot import Snapshot
-from .scheduler import Dispatcher, batches_for, method_of
-from .admission import method_context
+from .scheduler import Dispatcher, Job
 from .transport import Pool
 from .discovery import Discovery
 
@@ -19,7 +18,7 @@ class Exporter:
         self.pool = pool or Pool(cfg["polling"])
         self.snapshot = Snapshot(cfg, getattr(self.pool, "metrics", None))
         self.discovery = Discovery(cfg, self.pool)
-        self.dispatcher = Dispatcher(self) if cfg["polling"]["scheduling"] == "distributed" else None
+        self.dispatcher = Dispatcher(self)
         self.legacy = cfg["version"] == 1
         self.unsupported = set()
 
@@ -29,8 +28,7 @@ class Exporter:
         except Exception:
             if self.cfg["collective"]:
                 self.snapshot.membership({}, {"identity": False})
-                if self.dispatcher:
-                    self.dispatcher.changed.set()
+                self.dispatcher.changed.set()
             raise
         if ownership_only:
             self.unsupported = {(node, path) for node, path in self.unsupported
@@ -39,7 +37,7 @@ class Exporter:
             self.unsupported = set()
         changed = nodes != self.snapshot.nodes
         self.snapshot.membership(nodes, self.discovery.status)
-        if changed and self.dispatcher:
+        if changed:
             self.dispatcher.changed.set()
 
     async def hardware(self, targets, path, accept):
@@ -99,12 +97,22 @@ class Exporter:
                 for path, selectors in registry.plan(member["method"], keys, strategy, self.legacy).items():
                     combined[path].update(selectors)
             for path, selectors in registry.consolidate(combined).items():
-                if (node, path) in unsupported:
-                    missing[node].update(selectors)
-                else:
-                    requests[path][node] = selectors
+                requests[path][node] = selectors
 
+        # Defer normalized inlet until already-planned bulk reads have finished.
+        inlet = "normalized/inlet_temp"
+        fallback = requests.pop(inlet, {})
+        if fallback:
+            requests[inlet] = fallback
         for path, targets in requests.items():
+            # An unsupported normalized path does not rule out a bulk value.
+            for node in list(targets):
+                if (node, path) in unsupported:
+                    missing[node].update(targets.pop(node))
+            if not targets:
+                continue
+            ambient = defaultdict(list)
+            bulk = path in ("temperature/all", "all/all") and not self.legacy
             conflicts = set()
             samples = defaultdict(dict)
 
@@ -121,6 +129,9 @@ class Exporter:
                 if "sensors" in data:
                     values = samples[node]
                     for sensor in data["sensors"]:
+                        if (bulk and node in fallback and batch[node]["method"] == "redfish"
+                                and sensor.get("name") == "Ambient Temp"):
+                            ambient[node].append(registry.decode(sensor, fallback[node], path=inlet))
                         result = registry.decode(sensor, targets[node], self.legacy, path)
                         if result:
                             key, series, value = result
@@ -134,7 +145,13 @@ class Exporter:
                                 continue
                             readings[series] = value
 
-            await self.hardware(targets, "sensors/hardware/" + path, accept)
+            complete = await self.hardware(targets, "sensors/hardware/" + path, accept)
+            for node, values in ambient.items():
+                if (complete and not errors[node].intersection(targets[node])
+                        and (node, path) not in unsupported and len(values) == 1 and values[0]):
+                    key, series, value = values[0]
+                    updates[node][key] = time.monotonic(), {series: value}
+                    del fallback[node]
             for node, keys in targets.items():
                 if node not in samples:
                     errors[node].update(keys)
@@ -147,87 +164,32 @@ class Exporter:
                                  updates[node], missing[node], attempted=attempted[node],
                                  errors=errors[node])
 
-    async def cycle(self, kind, due=None):
-        if kind == "metadata":
-            full = self.cfg["polling"]["metadata_interval_seconds"]
-            await self.refresh(ownership_only=bool(due and full not in due))
-            return
-        if not self.snapshot.current():
-            return
-        grouped = defaultdict(dict)
-        for node, member in self.snapshot.nodes.items():
-            policies = [member["health"]] if kind == "health" else member["sensors"].values()
-            if any(p and (due is None or p.interval in due) for p in policies):
-                grouped[method_of(member)][node] = member
-        batches = [batch for method, members in grouped.items()
-                   for batch in batches_for(self.cfg, method, members)]
-
-        # Limit queue depth so a large sensor sweep cannot monopolize the pool.
-        pending = iter(batches)
-
-        async def worker():
-            for batch in pending:
-                if not self.snapshot.current():
-                    return
-                current = {n: m for n, m in batch.items() if self.snapshot.nodes.get(n) is m}
-                if current:
-                    token = method_context.set(method_of(next(iter(current.values()))))
-                    try:
-                        if kind == "health":
-                            await self.health(current)
-                        else:
-                            await self.sensors(current, due)
-                    finally:
-                        method_context.reset(token)
-
-        workers = min(len(batches), self.cfg["polling"]["max_concurrent_requests"])
-        tasks = [asyncio.create_task(worker()) for _ in range(workers)]
-        try:
-            await asyncio.gather(*tasks)
-        finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-
-    async def periodic(self, kind, intervals, initial_wait=False):
-        # Coincident deadlines share a range request. Never run two cycles of
-        # the same collector concurrently. A different overdue interval runs next.
-        start_at = time.monotonic()
-        deadlines = {p: start_at + (p if initial_wait else 0) for p in intervals}
+    async def refresh_metadata(self):
+        full = self.cfg["polling"]["metadata_interval_seconds"]
+        periods = {full}
+        if self.cfg["collective"]:
+            periods.add(self.cfg["polling"]["ownership_interval_seconds"])
+        start = time.monotonic()
+        timer = Job({}, {p: start + p for p in periods})
         while True:
-            await asyncio.sleep(max(0, min(deadlines.values()) - time.monotonic()))
+            await asyncio.sleep(max(0, timer.next() - time.monotonic()))
             start = time.monotonic()
-            due = {period for period, tick in deadlines.items() if tick <= start}
+            due = {p for p, deadline in timer.deadlines.items() if deadline <= start}
             if not due:
                 continue
             try:
-                await self.cycle(kind, due)
+                await self.refresh(ownership_only=full not in due)
             except Exception:
-                logging.exception("Failed %s cycle", kind)
+                logging.exception("Metadata refresh failed")
             now = time.monotonic()
-            missed = 0
-            for period in due:
-                skipped = int((now - deadlines[period]) // period)
-                deadlines[period] += (skipped + 1) * period
-                missed += skipped
-            self.snapshot.finished(kind, now - start, missed)
+            self.snapshot.finished("metadata", now - start, timer.advance(due, now))
 
     async def run(self):
         tasks = []
         try:
             await self.refresh()
-            if self.dispatcher:
-                tasks.append(asyncio.create_task(self.dispatcher.run()))
-            for kind in (() if self.dispatcher else ("health", "sensors")):
-                field = "health_interval_seconds" if kind == "health" else "interval_seconds"
-                intervals = {g[field] for g in self.cfg["groups"] if g[kind]}
-                if intervals:
-                    tasks.append(asyncio.create_task(self.periodic(kind, intervals)))
-            interval = self.cfg["polling"]["metadata_interval_seconds"]
-            periods = {interval}
-            if self.cfg["collective"]:
-                periods.add(self.cfg["polling"]["ownership_interval_seconds"])
-            tasks.append(asyncio.create_task(self.periodic("metadata", periods, initial_wait=True)))
+            tasks.append(asyncio.create_task(self.dispatcher.run()))
+            tasks.append(asyncio.create_task(self.refresh_metadata()))
             if hasattr(self.pool, "expire"):
                 tasks.append(asyncio.create_task(self.reap()))
             await asyncio.gather(*tasks)
