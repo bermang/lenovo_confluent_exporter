@@ -17,8 +17,8 @@ def config(**settings):
 
 def members(count=128):
     return {f"node{i:03}": dict(method="ipmi", labels=(str(i % 4),),
-                                health=Schedule(60, 180),
-                                sensors={"total_power": Schedule(30, 90)})
+                                health=Schedule(60),
+                                sensors={"total_power": Schedule(30)})
             for i in range(count)}
 
 
@@ -64,7 +64,7 @@ class SchedulerTests(unittest.TestCase):
     def test_preserve_coincidence_and_skip(self):
         nodes = members()
         for member in nodes.values():
-            member["sensors"]["cpu_power"] = Schedule(10,30)
+            member["sensors"]["cpu_power"] = Schedule(10)
         jobs = dict(build(config(),nodes,0))["sensors","ipmi"]
         for job in jobs:
             self.assertAlmostEqual((job.deadlines[30]-job.deadlines[10]) % 10, 0)

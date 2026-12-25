@@ -70,15 +70,21 @@ class Snapshot:
                 return
             self.unknown += int(unknown)
             key = (node, kind)
-            _, last, previous, absent, failed = self.records.get(key, (False, None, {}, (), ()))
-            # A successful fast poll cannot hide a failure in a slower selector.
-            if kind == "sensors":
-                missing = set(absent).difference(attempted) | set(missing)
-                failed = set(failed).difference(attempted) | set(errors)
-                ok = ok and not failed
+            _, last, previous, absent, failed = self.records.get(key, (False, None, {}, (), {}))
+            # Only re-polled selectors can clear their previous failure.
+            if kind == "health":
+                attempted = ("health",)
+            missing = set(absent).difference(attempted) | set(missing)
+            failures = {k: v for k, v in failed.items() if k not in attempted}
+            failures.update(errors)
+            ok = ok and not failures
             samples = previous.copy()
             samples.update(paths)
-            self.records[key] = ok, time.time() if ok else last, samples, tuple(missing), tuple(failed)
+            for selector in failures:
+                samples.pop(selector, None)
+            for selector in missing:
+                samples.pop(selector, None)
+            self.records[key] = ok, time.time() if ok else last, samples, tuple(missing), failures
 
     def conflict(self):
         with self.lock:

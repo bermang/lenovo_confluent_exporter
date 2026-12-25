@@ -33,15 +33,13 @@ class SnapshotTests(unittest.TestCase):
                 for s in family.samples}
 
     def test_one_cutoff_and_exact_boundary(self):
-        self.store.update("n", self.member, "sensors", False, {},
-                          attempted={"total_power"}, errors={"total_power"})
         with patch("lenovo_exporter.snapshot.time.monotonic",
                    side_effect=[self.stamp+89, self.stamp+90]) as clock:
             fresh = self.samples()
             stale = self.samples()
             self.assertEqual(clock.call_count, 2)
         self.assertEqual(fresh[POWER], 100)
-        self.assertEqual(fresh["confluent_collection_success"], 0)
+        self.assertEqual(fresh["confluent_collection_failed"], 0)
         self.assertNotIn(POWER, stale)
         self.assertEqual(stale["confluent_expired_samples"], 1)
         self.write(0)
@@ -71,6 +69,6 @@ class SnapshotTests(unittest.TestCase):
         with patch("lenovo_exporter.snapshot.time.monotonic", return_value=self.stamp+600):
             output = self.samples()
         self.assertNotIn(POWER, output)
-        self.assertNotIn("confluent_collection_success", output)
+        self.assertNotIn("confluent_collection_failed", output)
         self.assertEqual(output["confluent_discovery_success"], 0)
         self.assertEqual(output["confluent_managed_nodes"], 0)

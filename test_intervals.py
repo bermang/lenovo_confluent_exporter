@@ -26,19 +26,25 @@ class ConfigTests(unittest.TestCase):
                                    dict(name="b", interval_seconds=15, health_interval_seconds=75)]))
         a, b = cfg["groups"]
         self.assertEqual(a["sensors"], ["total_power"])
-        self.assertEqual((a["max_age_seconds"], a["health_max_age_seconds"]), (240, 540))
-        self.assertEqual((b["max_age_seconds"], b["health_max_age_seconds"]), (45, 225))
+        from lenovo_exporter.policy import merge
+        nodes = {}
+        for group in (a,b):
+            merge(nodes, group, {group["name"]:{}}, [])
+        self.assertEqual(nodes["a"]["sensors"]["total_power"].max_age, 240)
+        self.assertEqual(nodes["a"]["health"].max_age, 540)
+        self.assertEqual(nodes["b"]["health"].max_age, 225)
         self.assertEqual(len(SENSORS), 18)
 
     def test_explicit_age(self):
-        cfg = dict(version=2, sensors={"max_age_seconds": 150},
-                   groups=[dict(name="a", interval_seconds=60)])
-        self.assertEqual(resolve(cfg)["groups"][0]["max_age_seconds"], 150)
-        cfg["groups"][0]["interval_seconds"] = 160
-        with self.assertRaisesRegex(ValueError, "max_age_seconds"):
-            resolve(cfg)
-        cfg["groups"][0]["max_age_seconds"] = 500
-        self.assertEqual(resolve(cfg)["groups"][0]["max_age_seconds"], 500)
+        for section in ("sensors", "health", "group", "group_health"):
+            cfg = dict(version=2, groups=[dict(name="a")])
+            if section.startswith("group"):
+                key = "health_max_age_seconds" if section == "group_health" else "max_age_seconds"
+                cfg["groups"][0][key] = 150
+            else:
+                cfg[section] = {"max_age_seconds": 150}
+            with self.subTest(section=section), self.assertRaisesRegex(ValueError, "max_age_seconds"):
+                resolve(cfg)
 
     def test_bad_overrides(self):
         for arg in [dict(profiles=["oops"]), dict(interval_seconds=True),
@@ -86,9 +92,9 @@ class MixedRateTests(unittest.IsolatedAsyncioTestCase):
         await poll(self.e, "sensors", {30})
         self.pool.records[self.path] = [("n", {"sensors": []})]
         await poll(self.e, "sensors", {10})
-        self.assertEqual(self.values()["confluent_collection_success"], 0)
+        self.assertEqual(self.values()["confluent_collection_failed"], 1)
         await poll(self.e, "sensors", {30})
-        self.assertEqual(self.values()["confluent_collection_success"], 1)
+        self.assertEqual(self.values()["confluent_collection_failed"], 0)
 
     async def test_refresh_coincidence_and_overrun(self):
         self.cfg["collective"] = True

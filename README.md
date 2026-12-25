@@ -32,6 +32,8 @@ An unversioned file retains the legacy wildcard bind unless --listen is explicit
 Do not run both services on the same port. The optional [systemd unit](lenovo-confluent-exporter.service)
 expects a readable configuration at /etc/confluent/exporter/config.v2.yaml.
 [Scrape behavior and benchmarks](design/exposition.md) cover freshness, ownership and snapshot consistency. Collective ownership now refreshes every 60 seconds. Remove `polling.ownership_interval_seconds` from older YAML files.
+Age limits are fixed at three effective polling intervals. Remove old `max_age_seconds` and `health_max_age_seconds` settings. Failed polls remove affected measurements immediately. Replace `confluent_collection_success == 0` with `confluent_collection_failed == 1` in alert rules. See [failure reasons and expiry](design/exposition.md).
+
 The [OpenTelemetry example](otel-collector.yaml) uses local scraping and debug output.
 
 ### Verification

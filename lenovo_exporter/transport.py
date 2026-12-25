@@ -1,6 +1,7 @@
 """Bounded pool of local Confluent clients and manager identity checks."""
 import asyncio
 import logging
+from enum import Enum
 from pathlib import Path
 import socket
 import time
@@ -9,6 +10,16 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
 from .config import valid_manager
 from .admission import Admission, method_context
+
+
+class Failure(Enum):
+    """A failed range read carries its cause without sharing state across tasks."""
+    TIMEOUT = "timeout"
+    CONNECTION = "connection"
+    REQUEST = "request"
+
+    def __bool__(self):
+        return False
 
 
 def local_manager():
@@ -85,10 +96,12 @@ class Pool:
         except asyncio.TimeoutError:
             self.timeouts.inc()
             logging.warning("%s timed out", path)
-            return False
+            return Failure.TIMEOUT
         except Exception as exc:
             logging.warning("%s failed (%s)", path, type(exc).__name__)
-            return False
+            if isinstance(exc, (OSError, EOFError)) or str(exc) == "Error reading data":
+                return Failure.CONNECTION
+            return Failure.REQUEST
         finally:
             await self.slots.release(method)
 
@@ -109,7 +122,7 @@ class Pool:
                     received = True
                     if "error" in msg:
                         logging.warning("%s returned error %s", path, msg.get("errorcode"))
-                        ok = False
+                        ok = Failure.REQUEST
                     if path == "nodes/" and "item" in msg:
                         accept(msg["item"]["href"].rstrip("/"), {})
                     for name, data in msg.get("databynode", {}).items():

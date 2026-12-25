@@ -8,11 +8,22 @@ from prometheus_client import CollectorRegistry
 
 from .snapshot import Snapshot
 from .scheduler import Dispatcher, Job
-from .transport import Pool
+from .transport import Failure, Pool
 from .discovery import Discovery
 
 OWNERSHIP_INTERVAL_SECONDS = 60
 CODES = {"ok": 0, "warning": 1, "critical": 2, "failed": 2, "unknown": 3}
+
+
+def failure_reason(result):
+    if isinstance(result, Failure):
+        return result.value
+    return "missing_response" if result else "request"
+
+
+def node_error(data):
+    return {504: "timeout", 502: "credentials", 503: "unavailable"}.get(
+        data.get("errorcode"), "node_error")
 
 
 class Exporter:
@@ -56,17 +67,17 @@ class Exporter:
 
     async def health(self, batch):
         states = {}
-        errors = set()
+        errors = {}
 
         def accept(node, data):
             if "error" in data:
-                errors.add(node)
+                errors[node] = node_error(data)
             if "health" in data:
                 state = data["health"].get("value")
                 if isinstance(state, str):
                     states[node] = state.lower()
 
-        await self.hardware(batch, "health/hardware", accept)
+        result = await self.hardware(batch, "health/hardware", accept)
         for node, member in batch.items():
             ok = node in states and node not in errors
             state = states.get(node)
@@ -74,13 +85,12 @@ class Exporter:
             if unknown:
                 state = "unknown"
             values = {}
-            if ok or self.legacy:
-                if not ok:
-                    state = "error"
+            if ok:
                 metric = "health" if self.legacy else "confluent_hardware_health"
                 key = (metric, (("state", state),))
                 values["health"] = time.monotonic(), {key: CODES.get(state, 3)}
-            self.snapshot.update(node, member, "health", ok, values, unknown=unknown)
+            failure = {} if ok else {"health": errors.get(node, failure_reason(result))}
+            self.snapshot.update(node, member, "health", ok, values, unknown=unknown, errors=failure)
 
     async def sensors(self, batch, due=None):
         registry = self.snapshot.registry
@@ -88,7 +98,7 @@ class Exporter:
         requests = defaultdict(dict)
         updates = defaultdict(dict)
         missing = defaultdict(set)
-        errors = defaultdict(set)
+        errors = defaultdict(dict)
         attempted = defaultdict(set)
         for node, member in batch.items():
             by_strategy = defaultdict(set)
@@ -128,7 +138,7 @@ class Exporter:
                         unsupported.add((node, path))
                         samples[node] = {}
                     else:
-                        errors[node].update(targets[node])
+                        errors[node].update(dict.fromkeys(targets[node], node_error(data)))
                     return
                 if "sensors" in data:
                     values = samples[node]
@@ -151,14 +161,20 @@ class Exporter:
 
             complete = await self.hardware(targets, "sensors/hardware/" + path, accept)
             for node, values in ambient.items():
-                if (complete and not errors[node].intersection(targets[node])
+                if (complete and errors[node].keys().isdisjoint(targets[node])
                         and (node, path) not in unsupported and len(values) == 1 and values[0]):
                     key, series, value = values[0]
                     updates[node][key] = time.monotonic(), {series: value}
                     del fallback[node]
             for node, keys in targets.items():
                 if node not in samples:
-                    errors[node].update(keys)
+                    for key in keys:
+                        errors[node].setdefault(key, failure_reason(complete))
+                failed = {k: errors[node][k] for k in keys if k in errors[node]}
+                if failed:
+                    # Do not serve old measurements while other paths await a reply.
+                    self.snapshot.update(node, batch[node], "sensors", False, {},
+                                         attempted=failed, errors=failed)
                     continue
                 for key in keys:
                     updates[node][key] = time.monotonic(), samples[node].get(key, {})

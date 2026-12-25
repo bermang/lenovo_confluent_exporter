@@ -81,7 +81,8 @@ BULK = {"power", "temperature", "fans", "energy"}
 
 METRIC_HELP = {
     "hardware_health": "Hardware state code (0 OK, 1 warning, 2 critical or failed, 3 unknown).",
-    "collection_success": "One when collection succeeded without outstanding communication failures.",
+    "collection_failed": "One while any attempted selector has an outstanding collection failure.",
+    "collection_failure_reason": "Active cause of a collection failure, omitted after recovery.",
     "collection_last_success_timestamp_seconds": "Unix time of the last successful collection.",
     "collection_duration_seconds": "Elapsed seconds of the latest batch or metadata refresh.",
     "collection_overruns": "Scheduled polling intervals skipped while polling was still in progress.",

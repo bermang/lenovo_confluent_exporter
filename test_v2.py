@@ -58,11 +58,12 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.pool.records["health/hardware"] = [
             ("n1", {"health": {"value":"critical"}}), ("n1", {"sensors":[]})]
         await poll(self.e, "health")
+        self.assertIn('state="critical"} 2.0', self.scrape())
         self.pool.records["health/hardware"] = [("n1", {"error": "timeout"})]
         await poll(self.e, "health")
         count = len(self.pool.calls)
-        self.assertIn('state="critical"} 2.0', self.scrape())
-        self.assertIn('collector="health",node="n1",rack="r1"} 0.0', self.scrape())
+        self.assertNotIn("confluent_hardware_health", self.scrape())
+        self.assertIn('collector="health",node="n1",rack="r1"} 1.0', self.scrape())
         with patch("lenovo_exporter.snapshot.time.monotonic",
                    return_value=self.e.snapshot.discovered + 181):
             self.assertNotIn("confluent_hardware_health", self.scrape())
@@ -129,8 +130,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         pool = Pool(dict(request_timeout_seconds=0.03, max_concurrent_requests=1), Client)
         got = []
         for status in [False,True]:
-            self.assertEqual(await pool.request("n1,n2","health/hardware",
-                                                lambda n,d:got.append(n)),status)
+            self.assertEqual(bool(await pool.request("n1,n2","health/hardware",
+                                                lambda n,d:got.append(n))),status)
         self.assertEqual(got,["n1","n1"])
         self.assertTrue(clients[0].closed)
         pool.close()

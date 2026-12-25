@@ -2,16 +2,20 @@
 
 ## From a poll to a scrape
 
-1. [Runtime](../lenovo_exporter/runtime.py) commits completed selectors together per node and collector. It passes the membership object it polled, so an in-flight response cannot restore a departed node.
+1. [Runtime](../lenovo_exporter/runtime.py) invalidates failed selectors when each path finishes and publishes successful results together per node at batch completion. It passes the membership object it polled, so an in-flight response cannot restore a departed node.
 2. [Snapshot](../lenovo_exporter/snapshot.py) replaces the row and its selector index on update. Treat all published maps as read-only. A scrape takes a shallow copy of the row index and retains the membership map, group status and a single monotonic cutoff. Polls for different nodes can have different ages.
 3. [Exposition](../lenovo_exporter/exposition.py) builds new metric families from this view outside the lock. Pool and scheduler counters are collected independently. Serializing and compressing a response never requires the snapshot lock.
 4. [The entry point](../lenovo_exporter/__main__.py) serves the private registry at /metrics. Polling continues independently of HTTP requests.
 
 ## Interpreting a missing value
 
-For the default v2 sensor policy, a successful reading at t=0 remains eligible at t=30 and t=60 if both polls fail. At t=90 the exporter omits it even when no new poll has run. Hardware health defaults to a 180 second limit. Every selector uses its own effective maximum age. An explicit empty successful result replaces prior values immediately. A zero reading is valid.
+A failed request removes the affected measurements at the next snapshot capture. A timeout after 98 of 100 nodes respond invalidates the two unanswered nodes for that path. Other paths and collectors remain independent. A successful empty result removes its old measurement and reports unavailability. Zero remains a valid reading.
 
-- `confluent_collection_success` reports poll outcome. Outstanding communication errors persist until that selector recovers. A stalled poller can have a previous success and expired values at the same time.
+If polling stalls without reporting a failure, readings expire at three times the effective interval. The default limits are 90 seconds for sensors and 180 seconds for health. There is no configurable age override.
+
+- `confluent_collection_failed` is one while any attempted selector is failing and zero on recovery. A successful fast selector cannot clear a slower selector's failure.
+- `confluent_collection_failure_reason` is one for each active reason. It disappears on recovery. Reasons are timeout (client deadline or Confluent 504), connection (exporter to Confluent), credentials (502), unavailable (503), missing_response (empty result for a node in a completed stream), node_error and request. No exception text becomes a label. A sensor 404 is an unavailable selector.
+- Use `confluent_collection_failed == 1` for alerts with a stable node and collector identity. Filter `confluent_collection_failure_reason{reason="timeout"} == 1` for timeout diagnostics. An alert duration can suppress transient failures. Current gauges can miss failures that recover between scrapes. Separate client request counters include `confluent_client_request_timeouts_total` for local deadlines and `confluent_client_connection_errors_total` for connection attempts. A range timeout can affect multiple nodes. Individual target errors are distinct from these transport counters.
 - `confluent_collection_last_success_timestamp_seconds` is Unix time for the last successful collection of due work. It does not establish the freshness of all individual sensors.
 - `confluent_sensor_unavailable` identifies selectors with no usable reading. This status persists until updated.
 - `confluent_expired_samples` counts suppressed cached hardware series by collector. A selector with two CPUs can contribute two. This gauge decreases on recovery or membership removal. It can be absent before a collector has records.

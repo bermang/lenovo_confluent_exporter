@@ -33,12 +33,17 @@ class PrometheusCollector:
             emit("confluent_collection_duration_seconds", {"collector": kind}, elapsed)
             emit("confluent_collection_overruns", {"collector": kind}, view.overruns[kind], True)
         expired = {}
-        for (node, kind), (ok, last, paths, missing, _) in view.records.items():
+        for (node, kind), (ok, last, paths, missing, failures) in view.records.items():
             expired.setdefault(kind, 0)
             labels = dict(node=node)
             labels.update(zip(self.cfg["labels"], nodes[node]["labels"]))
             target = dict(labels, collector=kind)
-            emit("confluent_collection_success", target, int(ok))
+            emit("confluent_collection_failed", target, int(not ok))
+            if self.cfg["version"] == 1 and kind == "health" and not ok:
+                # Legacy dashboards use this explicit read-error sentinel.
+                emit("health", dict(labels, state="error"), 3)
+            for reason in sorted(set(failures.values())):
+                emit("confluent_collection_failure_reason", dict(target, reason=reason), 1)
             if last is not None:
                 emit("confluent_collection_last_success_timestamp_seconds", target, last)
             for selector in sorted(missing):

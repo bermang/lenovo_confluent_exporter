@@ -8,29 +8,25 @@ import yaml
 from .sensors import Registry, LEGACY
 
 STRATEGIES = ("auto", "targeted", "category", "full")
-RESERVED = frozenset("node state cpu dimm slot fan rotor psu rail sensor collector selector le quantile job instance".split())
+RESERVED = frozenset("node state cpu dimm slot fan rotor psu rail sensor collector selector reason le quantile job instance".split())
 
 
 class Group(TypedDict):
     name: str
     sensors: list[str]
     interval_seconds: int
-    max_age_seconds: int
     strategy: str
     health: bool
     health_interval_seconds: int
-    health_max_age_seconds: int
 
 
 class SensorSettings(TypedDict):
     interval_seconds: int
-    max_age_seconds: int
     strategy: str
 
 
 class HealthSettings(TypedDict):
     interval_seconds: int
-    max_age_seconds: int
     enabled: bool
 
 
@@ -105,14 +101,8 @@ def positive(value, path, source, key):
 
 def timing(source, base, path, prefix=""):
     interval_key = prefix + "interval_seconds"
-    age_key = prefix + "max_age_seconds"
-    interval = positive(source.get(interval_key, base["interval_seconds"]),
-                        f"{path}.{interval_key}", source, interval_key)
-    age = positive(source.get(age_key, base.get("max_age_seconds", interval * 3)),
-                   f"{path}.{age_key}", source, age_key)
-    check(age > interval, f"{path}.{age_key} must exceed {interval_key} ({interval})"
-          + (location(source, age_key) or location(source, interval_key)))
-    return interval, age
+    return positive(source.get(interval_key, base["interval_seconds"]),
+                    f"{path}.{interval_key}", source, interval_key)
 
 
 def valid_manager(name):
@@ -178,9 +168,9 @@ def resolve(data) -> Config:
         ("sensors", 30, "strategy", "auto"), ("health", 60, "enabled", True)
     ):
         raw = data.get(section, {})
-        fields(raw, (option, "interval_seconds", "max_age_seconds"), section)
-        interval, age = timing(raw, {"interval_seconds": default_interval}, section)
-        result[section] = {"interval_seconds": interval, "max_age_seconds": age,
+        fields(raw, (option, "interval_seconds"), section)
+        interval = timing(raw, {"interval_seconds": default_interval}, section)
+        result[section] = {"interval_seconds": interval,
                            option: raw.get(option, default_value)}
     check(type(result["health"]["enabled"]) is bool,
           "health.enabled must be boolean" + location(data.get("health"), "enabled"))
@@ -233,19 +223,12 @@ def resolve(data) -> Config:
         strategy = group.get("strategy", result["sensors"]["strategy"])
         check(strategy in STRATEGIES, f"Invalid strategy for {name}" + location(group, "strategy"))
 
-        def group_timing(section, prefix):
-            # Only explicitly configured global ages are inherited.
-            base = {"interval_seconds": result[section]["interval_seconds"]}
-            if "max_age_seconds" in data.get(section, {}):
-                base["max_age_seconds"] = result[section]["max_age_seconds"]
-            return timing(group, base, path, prefix)
-
-        interval, age = group_timing("sensors", "")
-        health_interval, health_age = group_timing("health", "health_")
+        interval = timing(group, result["sensors"], path)
+        health_interval = timing(group, result["health"], path, "health_")
         result["groups"].append(Group(
             name=name, sensors=list(dict.fromkeys(selected)), strategy=strategy,
-            interval_seconds=interval, max_age_seconds=age,
+            interval_seconds=interval,
             health=result["health"]["enabled"] and enabled,
-            health_interval_seconds=health_interval, health_max_age_seconds=health_age))
+            health_interval_seconds=health_interval))
     check(any(g["health"] or g["sensors"] for g in result["groups"]), "No active collectors")
     return result

@@ -44,9 +44,9 @@ confluent_system_power_watts{node="n1"} 0.0
 
 ## Follow a failure
 
-In [test_v2.py](../test_v2.py), set a breakpoint in test_health_split_and_expiry. Step into Exporter.health. The fixture sends a critical summary followed by a diagnostic record. Only the summary sets state. The next request fails. The success gauge drops to zero while the previous critical reading remains visible until its 180-second age limit. The test advances the clock without waiting three minutes.
+In [test_v2.py](../test_v2.py), set a breakpoint in test_health_split_and_expiry. Step into Exporter.health. The fixture sends a critical summary followed by a diagnostic record. Only the summary sets state. The next request fails. The failure gauge rises to one and the previous critical reading disappears immediately. The test advances the clock without waiting three minutes.
 
-An unsupported sensor behaves differently. A node-level 404 suppresses retries for that path until the next successful metadata refresh. The unavailable selector appears in confluent_sensor_unavailable. Collection success reports communication status, so check both metrics.
+An unsupported sensor behaves differently. A node-level 404 suppresses retries for that path until the next successful metadata refresh. The unavailable selector appears in confluent_sensor_unavailable. The failure gauge reports communication errors, so check both metrics.
 
 ## Where to make a change
 

@@ -44,18 +44,16 @@ See [the mixed interval example](config.intervals.yaml). Check the effective gro
 | Global key | Group override | Default |
 |---|---|---|
 | sensors.interval_seconds | interval_seconds | 30 |
-| sensors.max_age_seconds | max_age_seconds | 3 times the effective sensor interval |
 | sensors.strategy | strategy | auto |
 | health.enabled | health | true, subject to the global switch |
 | health.interval_seconds | health_interval_seconds | 60 |
-| health.max_age_seconds | health_max_age_seconds | 3 times the effective health interval |
 
-- Times are positive whole seconds. Each age must exceed its corresponding interval. An explicit global age applies to all groups unless overridden. Omit global ages for automatic scaling. If you set a 90 second global age and a 120 second local interval, set a longer local age too.
+- Times are positive whole seconds. The stale limit is always three times the effective interval. A failed read invalidates its samples immediately.
 - Define profiles as a mapping of names to sensor lists. A group combines its profiles and inline sensors, keeping one copy of each selector. YAML merge keys are rejected. Profiles and group overrides require version 2.
 - Each node and selector uses the shortest matching interval, together with that group's strategy and age. The first group wins ties. Health follows the shortest enabled health interval independently. A group opting out of health cannot disable another group's request.
 - For a member of both compute and priority in the example, total power runs every 15 seconds, temperatures every 30 seconds and health every 30 seconds. Default ages are 45, 90 and 90 seconds respectively.
 - Each collector uses monotonic deadlines. Selectors due together can share a request. A bulk response may contain extra readings, but only due selectors update their timestamps. Long requests can delay another deadline in the same collector. Missed repeats are coalesced. Hardware caches may outlive a short polling interval.
-- The success gauge stays at zero until failed selectors recover. The last success timestamp records a successful poll of the due set with no pending failures. It does not measure the age of every sensor.
+- The failure gauge stays at one until failed selectors recover. The last success timestamp records a successful poll of the due set with no pending failures. It does not measure the age of every sensor.
 
 ## Collective ownership and connection settings
 
@@ -94,12 +92,13 @@ Read /noderange/<range>/health/hardware once per health cycle. Extract health.va
 | confluent_expired_samples{collector} | Current number of hardware samples suppressed by the age limit |
 |---|---|
 | confluent_hardware_health{node,state} | One current sample per node with the original severity codes, ok 0, warning 1, critical or failed 2, unknown 3 |
-| confluent_collection_success{node,collector} | Last completed poll succeeded (1) or failed (0) |
+| confluent_collection_failed{node,collector} | One while any selector has a failure, otherwise zero |
+| confluent_collection_failure_reason{node,collector,reason} | One per active failure category |
 | confluent_collection_last_success_timestamp_seconds{node,collector} | Unix time of last successful retrieval, absent until first success |
 | confluent_collection_duration_seconds{collector} | Duration of last completed batch or metadata refresh |
 | confluent_collection_overruns_total{collector} | Intervals skipped during collection |
 
-Use collector="health" or "sensors". Apply configured node labels consistently to node metrics. Retain the last known health during a failed poll for up to 180 seconds from its last successful retrieval. Then omit the stale hardware sample. Keep failure diagnostics visible. Disablement removes the collector's series. Alert on collection failures and freshness separately from hardware severity. A known critical node must not appear healthy after a timeout.
+Use collector="health" or "sensors". Apply configured node labels consistently to node metrics. Remove the previous health measurement when the poll fails. Keep failure diagnostics visible. Disablement removes the collector's series. Alert on collection failures and freshness separately from hardware severity. A known critical node must not appear healthy after a timeout.
 
 ## Sensor selection
 
