@@ -141,7 +141,7 @@ def resolve(data) -> Config:
         check("discovery_interval_seconds" not in overrides, "Specify only discovery_interval_seconds")
         overrides = overrides.copy()
         overrides["discovery_interval_seconds"] = overrides.pop("metadata_interval_seconds")
-    extra = {"scheduling", "distribution", "max_requests_per_second",
+    extra = {"scheduling", "max_requests_per_second",
              "startup_spread_seconds", "methods"}
     fields(overrides, set(polling) | extra, "polling")
     for key in polling.keys() & overrides.keys():
@@ -152,10 +152,6 @@ def resolve(data) -> Config:
     # Accept existing explicit distributed configs during migration.
     check(overrides.get("scheduling", "distributed") == "distributed",
           "Only distributed scheduling is supported. Remove polling.scheduling")
-    order = overrides.get("distribution", "hash")
-    check(order in ("hash", "sorted", "rack"), "Expected hash, sorted or rack distribution")
-    check(order != "rack" or "rack" in result["labels"], "Rack distribution needs the rack label")
-    polling["distribution"] = order
     methods = overrides.get("methods", {})
     fields(methods, ("ipmi", "redfish", "other"), "polling.methods")
     polling["methods"] = {}

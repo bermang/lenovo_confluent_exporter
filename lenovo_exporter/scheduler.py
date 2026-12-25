@@ -4,7 +4,6 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 import hashlib
 import heapq
-from itertools import zip_longest
 import logging
 import math
 
@@ -18,22 +17,12 @@ def method_of(member):
     return method if method in ("ipmi", "redfish") else "other"
 
 
-def ordered(nodes, cfg):
-    mode = cfg["polling"]["distribution"]
-    if mode == "sorted":
-        return sorted(nodes)
-
+def ordered(nodes):
+    """Keep batch order stable across discovery runs without grouping adjacent names."""
     def digest(name):
         return hashlib.blake2s(name.encode(), digest_size=8).digest(), name
 
-    names = sorted(nodes, key=digest)
-    if mode != "rack":
-        return names
-    index = cfg["labels"].index("rack")
-    racks = defaultdict(list)
-    for name in names:
-        racks[nodes[name]["labels"][index]].append(name)
-    return [n for row in zip_longest(*racks.values()) for n in row if n is not None]
+    return sorted(nodes, key=digest)
 
 
 def options(cfg, method):
@@ -45,9 +34,9 @@ def options(cfg, method):
 
 
 def batches_for(cfg, method, members):
-    """Split a method group using its configured order and batch limit."""
+    """Split a method group in stable hash order using its batch limit."""
     size, _ = options(cfg, method)
-    names = ordered(members, cfg)
+    names = ordered(members)
     return [{n: members[n] for n in names[i:i + size]}
             for i in range(0, len(names), size)]
 

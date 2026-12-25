@@ -1,6 +1,6 @@
 # Lenovo Confluent Prometheus Exporter
 
-**v2 alpha** · [Configuration](docs/config.v2.yaml) · [Sensor catalog](docs/sensors.md) · [Operations](docs/install.md) · [Code walkthrough](docs/WALKTHROUGH.md)
+**v2** · [Configuration](docs/config.v2.yaml) · [Sensor catalog](docs/sensors.md) · [Operations](docs/install.md) · [Code walkthrough](docs/WALKTHROUGH.md)
 
 Monitor hardware health, power and temperatures through Lenovo Confluent 4.x. Run the exporter on the Confluent manager and scrape `/metrics` with Prometheus or the OpenTelemetry Collector.
 
@@ -112,27 +112,47 @@ groups:
 
 See [categories and custom sensors](docs/config.categories.yaml), [profiles and intervals](docs/config.intervals.yaml) and the [IPMI and Redfish comparison](docs/benchmarks/strategies.md).
 
+### Polling, scraping and cached readings
+
+The exporter polls Confluent in the background. Each scrape reads one consistent snapshot from memory. This keeps scrapes fast and lets several scrapers share the same hardware reads.
+
+With sensors polled every 30 seconds and Prometheus scraping every 15 seconds, two scrapes can return the same reading. Shorten the polling interval for fresher measurements. A shorter scrape interval alone only picks up changes sooner.
+
+A failed read removes the affected reading immediately. If polling stalls without a reported failure, each reading expires after three of its own intervals, normally 90 seconds for sensors and 180 seconds for health.
+
+### Batch size and concurrency
+
+`batch_size: 100` lets one request cover up to 100 nodes. `max_concurrent_requests: 2` lets two collection requests run at once across IPMI, Redfish and other methods. Health and sensors share those two slots. A slow request can occupy one slot while another batch proceeds. This limits load on the manager without limiting how many nodes Confluent can query within a batch.
+
 ### Reusable sensor profiles
 
-Define a sensor list once under `profiles` and reuse it across groups. This example gives both groups the same three core readings. The GPU group adds CPU power and fan speed and polls every 15 seconds.
+Define each list once under `profiles`, then reference it by name in each group. Replace the example groups with your local ranges.
 
 ```yaml
 version: 2
 
 profiles:
-  core: [total_power, inlet_temp, avg_cpu_temp]
+  basic: [total_power, inlet_temp, avg_cpu_temp]
+  electrical: [cpu_power, mem_power, psu_power]
+  thermal: [cpu_temp, dimm_temp, exhaust_temp, fan_speed]
 
 groups:
   - name: compute
-    profiles: [core]
+    profiles: [basic]
 
   - name: gpu
-    profiles: [core]
-    sensors: [cpu_power, fan_speed]
+    profiles: [basic, electrical, thermal]
     interval_seconds: 15
+
+  - name: management
+    profiles: [basic, electrical]
+    interval_seconds: 60
+
+  - name: smms
+    sensors: []
 ```
 
-The exporter combines profiles, explicit sensors and categories, removing duplicates. The three default sensors apply only when a group omits all three selection keys (`profiles`, `sensors` and `collect`). Health runs independently.
+Here `compute` polls every 30 seconds and `smms` collects health only. To add a reading to one group, put a `sensors` list alongside its `profiles`. The exporter combines profiles, sensors and categories without duplicates. The default three readings apply only when all three selection keys are omitted.
 
 ### Listening address
 
@@ -184,7 +204,7 @@ confluent_collection_failed{collector="sensors",node="node01",nodetype="compute"
 confluent_collection_timeout{collector="sensors",node="node01",nodetype="compute",rack="rack01"} 0.0
 ```
 
-After the first poll, failure and timeout gauges remain visible for each node and collector. A failed read removes the affected measurement immediately. Other successful readings remain available. If polling stalls, each reading expires after three of its own intervals, normally 90 seconds for sensors and 180 seconds for health.
+After the first poll, failure and timeout gauges remain visible for each node and collector. A failed read leaves other successful readings available. See [polling and caching](#polling-scraping-and-cached-readings) for expiry rules.
 
 Use `--detailed-metrics` for latency histograms and scheduler diagnostics. See [failure reasons and expiry](docs/exposition.md).
 

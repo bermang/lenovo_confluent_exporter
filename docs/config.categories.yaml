@@ -17,6 +17,6 @@ groups:
 #   water_inlet_temp:
 #     category: temperature
 #     match: Water Inlet Temp
-#     unit: "\u00b0C"
+#     unit: "°C"
 #     metric: water_inlet_temperature_celsius
 #     description: Coolant inlet temperature in degrees Celsius.

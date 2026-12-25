@@ -10,7 +10,7 @@ Three temporary loopback HTTP servers ran sequentially on the same three IPMI an
 
 The full hardware series sets matched after the two metric renames and dropping empty labels. Values were sampled at different times. Minimal included six health, six system power, six inlet and five CPU average readings. All 12 failure gauges and all 12 timeout gauges showed zero in both compact captures. These are observations of this hardware and configuration, not fixed series counts.
 
-## Migration from the previous alpha
+## Migration from the previous metrics schema
 
 - A v2 group with no explicit selection now gets three core sensors. Add `sensors: []` to preserve health-only operation. See the [catalog](../sensors.md).
 - Use `polling.discovery_interval_seconds` for the full refresh interval. The previous `metadata_interval_seconds` key is accepted alone. Collective ownership checks remain fixed at 60 seconds.

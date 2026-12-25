@@ -47,8 +47,13 @@ class SchedulerTests(unittest.TestCase):
             self.assertEqual(set().union(*(j.batch for j in jobs)), set(nodes))
             interval = 60 if key[0] == "health" else 30
             self.assertAlmostEqual(jobs[-1].next() - jobs[0].next(), interval * 7 / 8)
-        by_rack = ordered(nodes, config(distribution="rack"))
-        self.assertEqual(len({nodes[n]["labels"] for n in by_rack[:4]}), 4)
+        self.assertNotEqual(ordered(nodes), sorted(nodes))
+
+    def test_batch_order_is_internal(self):
+        self.assertNotIn("distribution", config()["polling"])
+        for mode in ("hash", "sorted", "rack"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "distribution"):
+                config(distribution=mode)
 
     def test_small_installation_first_read(self):
         nodes = members(6)

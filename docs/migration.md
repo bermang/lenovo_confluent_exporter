@@ -5,6 +5,8 @@
 - To keep your current YAML and dashboard names, use the [standalone v1 exporter](../v1/README.md) with its [configuration](../v1/config.yaml) and [systemd unit](../v1/confluent_exporter.service). This copy includes fixes. The [original published files](https://github.com/bermang/lenovo_confluent_exporter/tree/bac8c1bd27888f86f93842a817c8239f1538f625) remain available.
 - To use background polling and standardized metrics, install the [v2 package](install.md). Its only accepted configuration format is `version: 2`. Unversioned and v1 files stop with a validation error.
 
+If you already use v2, remove `polling.distribution` before upgrading. The exporter now orders nodes internally using a stable hash.
+
 ## Convert a configuration
 
 Leave the v1 file at `/etc/confluent/exporter/config.yaml` intact. Start a separate `/etc/confluent/exporter/config.v2.yaml` from the [annotated example](config.v2.yaml).

@@ -44,7 +44,8 @@ collective: false
 #   - nodetype
 
 # Collection intervals
-# Health and sensors run independently. All times are in seconds.
+# These intervals control hardware reads. Scrapes return the latest snapshot
+# without triggering another read. Health and sensors run independently.
 health:
   enabled: true                # false disables health for every group
   interval_seconds: 60
@@ -126,12 +127,14 @@ groups:
 # Confluent requests
 polling:
   batch_size: 100              # Maximum nodes in a range request
-  max_concurrent_requests: 2   # Shared across all methods and collectors
+  # Allow two requests to Confluent at once across sensors and health.
+  # A second batch can run while the first waits for a slow node.
+  # The limit protects the manager from too many simultaneous reads.
+  max_concurrent_requests: 2
   request_timeout_seconds: 20  # Deadline for a range read
   discovery_interval_seconds: 300  # Refresh groups, methods and labels
   idle_timeout_seconds: 300    # Close unused connections after this long
 
-  distribution: hash           # hash, sorted or rack (include rack in labels)
   # startup_spread_seconds: 15 # Omit for automatic spacing of batch starts
   # max_requests_per_second: 8 # Omit for no extra request rate limit
 
@@ -161,6 +164,6 @@ polling:
 #   water_inlet_temp:
 #     category: temperature
 #     match: Water Inlet Temp
-#     unit: "\u00b0C"
+#     unit: "°C"
 #     metric: water_inlet_temperature_celsius  # Exporter adds confluent_
 #     description: Coolant inlet temperature in degrees Celsius.

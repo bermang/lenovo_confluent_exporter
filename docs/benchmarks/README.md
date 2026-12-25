@@ -31,7 +31,7 @@ The required average is 1,563 batches times (1/30 + 1/60), or 78.15 requests per
 
 ## Tuning
 
-The package uses distributed scheduling with stable hash ordering by default. The first health batch is due immediately. Other batches wait for their phase, so allow a full interval for initial coverage. A shorter startup_spread_seconds concentrates phases on subsequent polls too. Leave it unset for maximum smoothing.
+The package uses distributed scheduling with stable hash ordering. The first health batch is due immediately. Other batches wait for their phase, so allow a full interval for initial coverage. A shorter startup_spread_seconds concentrates phases on subsequent polls too. Leave it unset for maximum smoothing.
 
 Pool admission favors queued hardware health. After three preferred grants, eligible ordinary work gets a turn. Active requests finish normally. Per-method limits share the global ceiling. max_requests_per_second spaces logical request starts across the pool including discovery. Retries use the same permit. Monitor scheduler lag, missed deadlines and pool wait time before raising concurrency.
 

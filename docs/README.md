@@ -1,6 +1,6 @@
 # Lenovo Confluent exporter v2 design
 
-Status — v2 alpha implemented in [lenovo_exporter](../lenovo_exporter). The original single-file script accepts only v1 YAML.
+Status — v2 implemented in [lenovo_exporter](../lenovo_exporter). The original single-file script accepts only v1 YAML.
 V2 spreads batches from startup and prioritizes hardware health. See the [scheduler comparison](benchmarks/README.md).
 When collective mode is enabled, Confluent filters each range by manager and the exporter also checks ownership in metadata. Missing assignments are excluded.
 
