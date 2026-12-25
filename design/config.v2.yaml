@@ -1,37 +1,131 @@
-# v2 configuration. Replace the example groups with local Confluent ranges.
+# Lenovo Confluent Prometheus exporter
+#
+# Start by setting the group name below to a Confluent group or node range.
+# Active settings show the v2 defaults. Commented options are examples.
+# Check your edits before restarting the service.
+#   lenovo-confluent-exporter --check-config -f /etc/confluent/exporter/config.v2.yaml
+
 version: 2
-port: 13101
-collective: false          # Set true on collective members to exclude unassigned nodes
-# Optional explicit manager instead of automatic detection:
-# collective:
-#   enabled: true
-#   manager: ctr01
-# labels: [rack, nodetype]  # Optional custom attributes
+port: 13101                    # HTTP port for /metrics
 
-polling:
-  distribution: hash            # sorted or rack (requires rack label)
-  # startup_spread_seconds: 15  # Default 1s for single-batch lanes, full intervals otherwise
-  # max_requests_per_second: 8  # Optional global request pacing
-  # methods:
-  #   redfish:
-  #     batch_size: 16
-  #     max_concurrent_requests: 1
-  batch_size: 100
-  max_concurrent_requests: 2
-  request_timeout_seconds: 20
-  discovery_interval_seconds: 300
-  idle_timeout_seconds: 300       # Expire unused connections
+# Node discovery
+# Set enabled to true to poll only nodes assigned to this collective manager.
+# Leave manager commented to detect the local manager automatically.
+collective:
+  enabled: false
+  # manager: ctr01
 
+labels: []                     # Example: [rack, nodetype] from custom.labels.*
+
+# Collection intervals
+# Health and sensors run independently. All times are in seconds.
 health:
-  enabled: true             # Default even if this whole section is omitted
+  enabled: true                # false disables health for every group
   interval_seconds: 60
 
 sensors:
   interval_seconds: 30
-  strategy: auto            # auto, targeted, category or full
+  strategy: auto               # auto, targeted, category or full
 
+# Groups and readings
+# Uncomment individual sensors below to add them. Use sensors: [] for health only.
+# Group settings override global defaults. Leave overrides commented to inherit.
 groups:
   - name: compute
-    # Default sensors are total_power, inlet_temp and avg_cpu_temp
-  - name: smms
-    sensors: []             # Health only
+
+    # interval_seconds: 15     # Sensor interval for this group
+    # health: false            # Skip health for this group
+    # health_interval_seconds: 30
+    # strategy: targeted
+
+    sensors:
+      - total_power            # Whole-system power
+      - inlet_temp             # Inlet air temperature
+      - avg_cpu_temp           # Average processor temperature
+
+      # Power and energy
+      # - cpu_power            # Combined CPU power
+      # - mem_power            # Combined memory power
+      # - fan_power            # Combined fan power
+      # - psu_power            # Input and output power per supply
+      # - dc_energy            # Cumulative DC energy, where supported
+
+      # Component temperatures
+      # - cpu_temp             # Per-CPU temperature
+      # - cpu_margin           # Signed CPU thermal margin
+      # - exhaust_temp         # Exhaust air
+      # - dimm_temp            # Per memory module
+      # - pcie_temp            # Per PCIe slot
+      # - pdb_temp             # Power distribution board
+
+      # Cooling, electrical and utilization
+      # - fan_speed            # RPM per fan rotor
+      # - airflow              # System airflow
+      # - voltage              # Board rails and CMOS battery
+      # - utilization          # Available CPU, memory and bandwidth ratios
+
+    # Add whole categories or reusable profiles alongside individual sensors.
+    # Categories: power, temperature, fans, airflow, energy, voltage, utilization
+    # collect: [fans, temperature]
+    # profiles: [electrical]   # Also enable the profile definition below
+
+  # Optional second group for health alone
+  # - name: smms
+  #   sensors: []
+
+# IPMI and Redfish
+# auto handles mixed groups. It favors targeted reads on IPMI and a full
+# Redfish sweep for multiple raw selectors. Normalized readings stay separate
+# except when an existing Redfish bulk read supplies a usable inlet value.
+# targeted uses named paths where available, category reads a sensor category,
+# and full reads all raw sensors. The selection still controls what is exported.
+#
+# To set different strategies, replace the active group above with these two
+# entries under groups. Use real ranges. Confluent determines each node's method.
+#   - name: compute-ipmi
+#     strategy: targeted
+#     sensors: [total_power, inlet_temp, avg_cpu_temp, cpu_power, mem_power]
+#
+#   - name: compute-redfish
+#     strategy: full
+#     sensors: [total_power, inlet_temp, avg_cpu_temp, cpu_power, mem_power]
+
+# Confluent requests
+polling:
+  batch_size: 100              # Maximum nodes in a range request
+  max_concurrent_requests: 2   # Shared across all methods and collectors
+  request_timeout_seconds: 20  # Deadline for a range read
+  discovery_interval_seconds: 300  # Refresh groups, methods and labels
+  idle_timeout_seconds: 300    # Close unused connections after this long
+
+  distribution: hash           # hash, sorted or rack (include rack in labels)
+  # startup_spread_seconds: 15 # Omit for automatic spacing of batch starts
+  # max_requests_per_second: 8 # Omit for no extra request rate limit
+
+  # Method overrides inherit omitted settings and share the global limit.
+  # methods:
+  #   ipmi:
+  #     batch_size: 100
+  #     max_concurrent_requests: 2
+  #   redfish:
+  #     batch_size: 50
+  #     max_concurrent_requests: 1
+  #   other:                   # Other or unknown management methods
+  #     batch_size: 25
+  #     max_concurrent_requests: 1
+
+# Optional reusable sensor lists
+# Enable this block and reference electrical under a group's profiles.
+# profiles:
+#   electrical: [total_power, cpu_power, mem_power, psu_power]
+
+# Optional custom sensor
+# Match the name and unit reported by Confluent. Select water_inlet_temp
+# in a group's sensors list or include the temperature category.
+# custom_sensors:
+#   water_inlet_temp:
+#     category: temperature
+#     match: Water Inlet Temp
+#     unit: "\u00b0C"
+#     metric: water_inlet_temperature_celsius  # Exporter adds confluent_
+#     description: Coolant inlet temperature in degrees Celsius.

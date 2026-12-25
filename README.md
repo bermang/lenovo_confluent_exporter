@@ -6,7 +6,7 @@
 
 [Installation, systemd, permissions, logs and v1 compatibility](design/install.md)
 
-Start with the minimal configuration below. Replace compute with an existing Confluent range.
+The [annotated configuration](design/config.v2.yaml) shows the defaults, all 18 sensor selectors and optional IPMI and Redfish overrides. For a minimal setup, replace `compute` below with an existing Confluent range.
 
 ```yaml
 version: 2
@@ -50,7 +50,25 @@ Age limits are fixed at three effective polling intervals. Remove old `max_age_s
 
 The [OpenTelemetry example](otel-collector.yaml) uses local scraping and debug output.
 
-### Verification
+## How the code works
+
+The exporter runs two independent jobs. A background poller reads Confluent and updates an in-memory snapshot. The HTTP server answers each scrape from that snapshot, so opening a dashboard does not trigger another hardware read.
+
+| Step | Code | What happens |
+|---|---|---|
+| Start | [`__main__.py`](lenovo_exporter/__main__.py) and [config.py](lenovo_exporter/config.py) | Validate YAML, expand profiles, start the HTTP listener and run the poller. |
+| Find nodes | [discovery.py](lenovo_exporter/discovery.py) and [policy.py](lenovo_exporter/policy.py) | Resolve ranges, filter collective ownership and merge overlapping groups. The shortest interval wins for each reading. |
+| Schedule work | [scheduler.py](lenovo_exporter/scheduler.py) and [admission.py](lenovo_exporter/admission.py) | Spread batches across the interval, limit concurrent requests and give health checks priority. |
+| Read hardware | [runtime.py](lenovo_exporter/runtime.py) and [transport.py](lenovo_exporter/transport.py) | Combine nodes needing the same path, reuse local Confluent connections and process partial replies. |
+| Map sensors | [sensors.py](lenovo_exporter/sensors.py) | Choose named, category or bulk reads and convert readings into consistent units and component labels. |
+| Serve metrics | [snapshot.py](lenovo_exporter/snapshot.py) and [exposition.py](lenovo_exporter/exposition.py) | Capture one view per scrape and render Prometheus metrics after releasing the snapshot lock. |
+| Audit hardware | [diagnostics.py](lenovo_exporter/diagnostics.py) | Run a one-time raw sensor audit with `--diagnose-sensors` to identify unmapped readings and conflicts. |
+
+To follow one measurement, look up `total_power` in [sensors.py](lenovo_exporter/sensors.py). The poller requests `normalized/total_power` and publishes `confluent_system_power_watts`. If one node times out, the next scrape omits that node's power reading and shows its timeout gauge at 1. Other nodes keep their successful readings.
+
+For a step-by-step trace, see the [developer walkthrough](design/WALKTHROUGH.md) and [snapshot and expiry rules](design/exposition.md).
+
+## Verification
 
 Run `python -m unittest` and `python -m unittest discover -s design` from this directory.
 Live testing on Confluent 4.0.4-1 covered six nodes, default health, health opt-out,

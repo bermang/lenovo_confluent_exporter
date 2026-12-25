@@ -18,7 +18,7 @@ if [ ! -e "$cfg" ]; then
 fi
 ```
 
-Edit the configuration before starting. Set the groups to valid local ranges and remove unused example groups. For a single compute group you can use the following file.
+Edit the configuration before starting. Replace compute with a valid local range. The [annotated example](config.v2.yaml) shows all three default sensors explicitly. Uncomment more entries under sensors to extend it. For a single compute group you can use the following file.
 
 ```yaml
 version: 2

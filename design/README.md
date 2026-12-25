@@ -16,7 +16,7 @@ groups:
 
 An explicit sensors, profiles or collect entry replaces the implicit sensor set. Use `sensors: []` for health only. Health remains enabled. Set health: false on a group to opt that group out. The global health.enabled switch defaults to true and false disables health everywhere, even for groups requesting it explicitly. A disabled group with no sensors contributes no work. Reject configurations with no active collectors.
 
-Use [the example](config.v2.yaml) for compute defaults and a health-only smms group. From the repository root, with PyYAML installed, run:
+Use [the example](config.v2.yaml) for explicit defaults, optional sensors and commented examples of health-only and mixed-method groups. From the repository root, with PyYAML installed, run:
 
 ```sh
 python design/preview.py v1/config.yaml

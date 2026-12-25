@@ -14,7 +14,14 @@ class DesignTest(unittest.TestCase):
         self.assertIn("dc_energy", old["groups"][0]["sensors"])
         self.assertEqual(new["groups"][0]["sensors"], ["total_power", "inlet_temp", "avg_cpu_temp"])
         self.assertTrue(all(group["health"] for group in new["groups"]))
-        self.assertEqual(new["groups"][1]["sensors"], [])
+        self.assertEqual(new, resolve(dict(version=2, groups=[dict(name="compute")])))
+
+    def test_commented_sensor_catalog(self):
+        from lenovo_exporter.sensors import SENSORS
+        text = (Path(__file__).parent / "config.v2.yaml").read_text()
+        expanded = text.replace("      # - ", "      - ")
+        cfg = resolve(yaml.load(expanded, Loader=Loader))
+        self.assertEqual(set(cfg["groups"][0]["sensors"]), SENSORS)
 
     def test_default_and_migration(self):
         group = {"name": "compute", "sensors": ["total_power"]}
