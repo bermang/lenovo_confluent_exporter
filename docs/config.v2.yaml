@@ -110,11 +110,19 @@ groups:
 # ======================================================================
 
 # Collection strategies for IPMI and Redfish
-# auto      - Choose per node. Recommended for mixed groups.
-# targeted  - Request individual sensors where available.
-# category  - Request readings by sensor category.
-# full      - Request all raw sensors in one bulk read.
+# auto      - Recommended for both protocols, including mixed groups.
+#             IPMI uses targeted reads. Redfish uses full for two or more
+#             raw sensors in one poll (e.g. cpu_power and mem_power).
+#             Otherwise Redfish uses targeted reads too.
+# targeted  - Request individual sensors where available. A good fit for
+#             IPMI and small Redfish selections.
+# category  - Read a whole category. Try this on either protocol when
+#             several raw sensors share one category (e.g. power).
+# full      - Read all raw sensors at once. Useful for Redfish when readings
+#             span categories. A full sweep can be costly on IPMI.
 #
+# The three default sensors use normalized paths and do not count toward
+# the raw sensor threshold. Keep auto for the default set on both protocols.
 # The strategy controls retrieval. Only selected readings are exported.
 # Normalized readings can require separate requests even with full.
 # Set sensors.strategy above or override strategy in a group.

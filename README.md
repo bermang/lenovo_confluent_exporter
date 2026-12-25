@@ -107,7 +107,7 @@ groups:
 
 - An explicit sensor list replaces the default three. Use `sensors: []` for health alone or `health: false` to disable health for a group. See all 18 selectors in the [sensor catalog](docs/sensors.md).
 - Overlapping groups use the shortest interval for each reading. Polling spreads requests across the interval with up to 100 nodes per batch and two concurrent requests by default.
-- `auto` chooses a strategy per node. If a Redfish bulk read already contains one valid ambient reading, the exporter uses it for inlet temperature. Otherwise it requests normalized inlet temperature. System power stays normalized.
+- Keep `auto` for both IPMI and Redfish. It uses targeted reads for IPMI and switches Redfish to a full sweep when a poll requests at least two raw sensors, such as `cpu_power` and `mem_power`. The three default readings use normalized paths and do not count toward that threshold. If a Redfish bulk read already contains one valid ambient reading, the exporter uses it for inlet temperature. Otherwise it requests normalized inlet temperature. System power stays normalized.
 - Set `collective: true` to monitor only nodes assigned to the local manager. The exporter excludes unassigned nodes and checks ownership every 60 seconds.
 
 See [categories and custom sensors](docs/config.categories.yaml), [profiles and intervals](docs/config.intervals.yaml) and the [IPMI and Redfish comparison](docs/benchmarks/strategies.md).
