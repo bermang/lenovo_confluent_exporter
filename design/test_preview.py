@@ -16,6 +16,33 @@ class DesignTest(unittest.TestCase):
         self.assertTrue(all(group["health"] for group in new["groups"]))
         self.assertEqual(new, resolve(dict(version=2, groups=[dict(name="compute")])))
 
+    def test_commented_labels(self):
+        from prometheus_client import CollectorRegistry, generate_latest
+        from lenovo_exporter.exposition import PrometheusCollector
+        from lenovo_exporter.policy import merge
+        from lenovo_exporter.snapshot import Snapshot
+
+        text = (Path(__file__).parent / "config.v2.yaml").read_text()
+        for line in ("labels:", "  - rack", "  - nodetype"):
+            text = text.replace("# " + line + "\n", line + "\n")
+        cfg = resolve(yaml.load(text, Loader=Loader))
+        self.assertEqual(cfg["labels"], ["rack", "nodetype"])
+        nodes = {}
+        merge(nodes, cfg["groups"][0], {"node01": {
+            "custom.labels.rack": "rack01", "custom.labels.nodetype": "compute"
+        }}, cfg["labels"])
+        store = Snapshot(cfg)
+        store.membership(nodes)
+        readings = {("confluent_system_power_watts", ()): 420}
+        store.update("node01", nodes["node01"], "sensors", True,
+                     {"total_power": (store.discovered, readings)}, attempted={"total_power"})
+        registry = CollectorRegistry()
+        registry.register(PrometheusCollector(store))
+        output = generate_latest(registry).decode()
+        example = 'confluent_system_power_watts{node="node01",nodetype="compute",rack="rack01"} 420.0'
+        self.assertIn(example, output)
+        self.assertIn(example, (Path(__file__).parent.parent / "README.md").read_text())
+
     def test_commented_sensor_catalog(self):
         from lenovo_exporter.sensors import SENSORS
         text = (Path(__file__).parent / "config.v2.yaml").read_text()

@@ -14,7 +14,17 @@ port: 13101                    # HTTP port for /metrics
 # true uses the local Confluent manager and excludes unassigned nodes.
 collective: false
 
-labels: []                     # Example: [rack, nodetype] from custom.labels.*
+# Optional Prometheus labels
+# Every node metric includes the node name. Extra labels are off by default.
+# During discovery, the exporter reads custom.labels.<name> from each node.
+# For example, run these commands on the Confluent manager to label node01.
+#   nodeattrib node01 custom.labels.rack=rack01
+#   nodeattrib node01 custom.labels.nodetype=compute
+#
+# Uncomment all three lines below to include both labels.
+# labels:
+#   - rack
+#   - nodetype
 
 # Collection intervals
 # Health and sensors run independently. All times are in seconds.
