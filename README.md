@@ -23,7 +23,9 @@ Arrows show data flow. Either scraper can pull from the same endpoint.
 
 ## Install on a Confluent manager
 
-For a new installation, run these commands as root. You need Git, Python 3.10 or newer with venv support, systemd and the Lenovo Confluent async client. The `confluent` account needs access to `/var/run/confluent/api.sock`.
+For a new installation, run these commands as root on a Lenovo Confluent 4.x manager. You need Git, Python 3.10 or newer with venv support and systemd for the service.
+
+The standard Confluent server installation includes the async Python client through the `confluent-client` package. No separate client installation is needed. The `confluent` account needs access to `/var/run/confluent/api.sock`. The pip command below installs PyYAML and prometheus-client automatically.
 
 ```sh
 git clone https://github.com/bermang/lenovo_confluent_exporter.git
