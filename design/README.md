@@ -19,22 +19,11 @@ An explicit sensors, profiles or collect entry replaces the implicit sensor set.
 Use [the example](config.v2.yaml) for explicit defaults, optional sensors and commented examples of health-only and mixed-method groups. From the repository root, with PyYAML installed, run:
 
 ```sh
-python design/preview.py v1/config.yaml
 python design/preview.py design/config.v2.yaml
 python -m unittest discover -s design
 ```
 
-The preview validates YAML and resolves defaults offline. It cannot verify live membership or supported hardware. Unversioned and version 1 files preserve explicit health entries in each sensor list. In v2 health moves to a group boolean. When migrating a group that omitted health, explicitly set health: false to preserve that choice. A legacy health token in a v2 list is rejected.
-
-| Legacy series | v2 series | Conversion |
-|---|---|---|
-| health | confluent_hardware_health | Same severity codes, separate poll success |
-| total_power_watts | confluent_system_power_watts | W |
-| cpu_energy_watts | confluent_cpu_power_watts | W |
-| mem_power_watts | confluent_memory_power_watts | W |
-| inlet_temp | confluent_inlet_temperature_celsius | Celsius |
-| avg_cpu_temp | confluent_cpu_average_temperature_celsius | Celsius |
-| dc_energy_kWh | confluent_dc_energy_joules | Multiply kWh by 3,600,000 |
+The preview validates v2 YAML offline. To keep older files, use [the standalone v1 exporter](../v1/README.md). See the [migration guide](migration.md) for conversion examples and metric names.
 
 ## Polling intervals and reusable sensor profiles
 
@@ -68,7 +57,7 @@ groups:
     sensors: [total_power, inlet_temp]
 ```
 
-- The default is standalone mode. The existing boolean collective switch works with both config versions. In v2, use `collective: {enabled: true, manager: ctr01}` to specify a manager explicitly. Otherwise read /etc/confluent/cfg/myname. Only a missing file permits the short hostname fallback, with a warning. Empty, malformed or unreadable identities prevent collection. The name must match the Confluent attribute exactly.
+- Use `collective: false` for standalone operation. With `collective: true`, the exporter detects its local Confluent manager from /etc/confluent/cfg/myname. Only a missing file permits the short hostname fallback. An invalid or unreadable identity prevents collection.
 - In collective mode every discovery, health and sensor range uses `(<range>)@collective.manager==<manager>`. Parentheses apply the intersection to the entire expression. No unfiltered retry occurs. Unassigned nodes are excluded. An empty local assignment produces a warning, a zero managed node gauge and no hardware samples.
 - Collective ownership checks run every 60 seconds on a fixed timer. Standalone exporters skip them. Remove the former polling.ownership_interval_seconds key from old configurations.
 - Full refresh reads attributes/current per group. Between full refreshes, ownership checks read only nodes/ and request metadata for newly owned nodes. Coincident deadlines run one full refresh. Existing series disappear at the next successful reconciliation or earlier sample expiry. A hardware request is filtered again even if cached membership is older. New members start on their next scheduled poll.
@@ -146,10 +135,10 @@ The built-in definitions are in [sensors.py](../lenovo_exporter/sensors.py). The
 | category | Read only needed categories, such as power/all and temperature/all. |
 | full | Read all/all once and filter by configured families. |
 
-All strategies keep total_power and avg_cpu_temp on normalized paths. For v2 Redfish nodes, if inlet_temp is due alongside temperature/all or all/all, reuse one finite Ambient Temp reading in Celsius. Missing, duplicate, invalid or failed bulk results fall back to normalized/inlet_temp for the affected nodes. An inlet-only request never adds a bulk read. IPMI and legacy mappings retain normalized inlet. See [live comparisons](benchmarks/strategies.md). Energy remains separate and does not contribute to the Redfish bulk threshold. A required power/all absorbs redundant CPU and memory power requests, and all/all absorbs other raw category requests when due on the same node. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Log changes in reporting for previously observed sensors. Keep valid zeros, skip nulls and unknown units. Expire stalled samples after three polling periods, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
+All strategies keep total_power and avg_cpu_temp on normalized paths. For v2 Redfish nodes, if inlet_temp is due alongside temperature/all or all/all, reuse one finite Ambient Temp reading in Celsius. Missing, duplicate, invalid or failed bulk results fall back to normalized/inlet_temp for the affected nodes. An inlet-only request never adds a bulk read. IPMI mappings retain normalized inlet. See [live comparisons](benchmarks/strategies.md). Energy remains separate and does not contribute to the Redfish bulk threshold. A required power/all absorbs redundant CPU and memory power requests, and all/all absorbs other raw category requests when due on the same node. Omit unnecessary bulk work if all requested fields require normalized paths. Cache unsupported paths per node until metadata refresh. Allow supported nodes to succeed independently. A completed request with an explicit unsupported sensor is distinct from a communication failure. Log changes in reporting for previously observed sensors. Keep valid zeros, skip nulls and unknown units. Expire stalled samples after three polling periods, removing explicitly unavailable readings immediately. Use only stable component labels and reject collisions. CPU temperature excludes DTS margins. Keep memory bandwidth separate from memory use.
 
 ## Migration and acceptance
 
-The v2 namespace uses confluent_ prefixes. For legacy files preserve the original metric names and units, including cpu_energy_watts, dc_energy_kWh and health. Preserve legacy state=error with code 3 on failed health reads. Use the migration table above to update dashboards. No native OTLP sender is required.
+Use the [v1 migration table](migration.md#update-metric-names) to update dashboards.
 
 Before deployment test overlapping groups, collective reassignment, health-only operation, split health records, timeout mid-stream, stale expiry, zero values and duplicate samples. Compare normalized versus raw readings on each supported model before allowing bulk substitutions. Replay captured sensor responses and compare old and new output. Benchmark mixed ranges and tune batch size and concurrency under realistic load.

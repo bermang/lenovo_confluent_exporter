@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lenovo-confluent-exporter"
-version = "2.0.0a2"
+version = "2.0.0a3"
 description = "Prometheus collector for Lenovo Confluent 4.x"
 requires-python = ">=3.10"
 dependencies = ["prometheus-client>=0.20,<1", "PyYAML>=6,<7"]

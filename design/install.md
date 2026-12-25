@@ -51,8 +51,8 @@ The YAML check resolves defaults offline. Startup only confirms the process star
 - After editing YAML, validate as the service user and run `systemctl restart lenovo-confluent-exporter`. After changing the installed unit, first run `systemctl daemon-reload`. Systemd sends SIGTERM on stop. The exporter cancels polling, closes pooled clients and shuts down HTTP. Unexpected exits restart after 10 seconds. CLI validation errors exit with status 2 and require correction.
 - For a same-version rebuild from a checkout, stop the service and run `/opt/lenovo-exporter/bin/python -m pip install --force-reinstall --no-deps .`. This preserves installed runtime dependencies. Use `pip check` and the validation steps again. A normal installation with dependency resolution is preferable for releases with changed requirements.
 
-## Legacy files
+## Migrating an existing installation
 
-The new executable reads unversioned or version 1 YAML using the asynchronous scheduler and legacy metric mappings. Use the existing v1 group sensor lists including the explicit health selector. With version 2, health defaults on, and explicit sensor lists must omit health. Merely changing the version number in a legacy file can therefore fail validation. Keep old dashboards on legacy names until ready to migrate.
+The CLI and systemd service default to `/etc/confluent/exporter/config.v2.yaml`. Both require the v2 format. Follow the [migration guide](migration.md) before changing an existing service.
 
-The [standalone v1 script](../v1/README.md) remains separate and reads Confluent on scrape. The [original release snapshot](https://github.com/bermang/lenovo_confluent_exporter/tree/bac8c1bd27888f86f93842a817c8239f1538f625) is preserved. The package CLI defaults to the old config.yaml path for legacy callers. The systemd unit always specifies config.v2.yaml explicitly.
+The [standalone v1 script](../v1/README.md) remains separate and reads Confluent on scrape. The [original release snapshot](https://github.com/bermang/lenovo_confluent_exporter/tree/bac8c1bd27888f86f93842a817c8239f1538f625) is preserved.

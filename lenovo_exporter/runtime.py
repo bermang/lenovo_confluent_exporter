@@ -34,7 +34,6 @@ class Exporter:
         self.metrics = getattr(self.pool, "metrics", None) or CollectorRegistry()
         self.discovery = Discovery(cfg, self.pool)
         self.dispatcher = Dispatcher(self)
-        self.legacy = cfg["version"] == 1
         self.unsupported = set()
 
     async def refresh(self, ownership_only=False):
@@ -89,7 +88,7 @@ class Exporter:
                 state = "unknown"
             values = {}
             if ok:
-                metric = "health" if self.legacy else "confluent_hardware_health"
+                metric = "confluent_hardware_health"
                 key = (metric, (("state", state),))
                 values["health"] = time.monotonic(), {key: CODES.get(state, 3)}
             failure = {} if ok else {"health": errors.get(node, failure_reason(result))}
@@ -111,7 +110,7 @@ class Exporter:
                     attempted[node].add(key)
             combined = defaultdict(set)
             for strategy, keys in by_strategy.items():
-                for path, selectors in registry.plan(member["method"], keys, strategy, self.legacy).items():
+                for path, selectors in registry.plan(member["method"], keys, strategy).items():
                     combined[path].update(selectors)
             for path, selectors in registry.consolidate(combined).items():
                 requests[path][node] = selectors
@@ -129,7 +128,7 @@ class Exporter:
             if not targets:
                 continue
             ambient = defaultdict(list)
-            bulk = path in ("temperature/all", "all/all") and not self.legacy
+            bulk = path in ("temperature/all", "all/all")
             conflicts = set()
             samples = defaultdict(dict)
 
@@ -149,7 +148,7 @@ class Exporter:
                         if (bulk and node in fallback and batch[node]["method"] == "redfish"
                                 and sensor.get("name") == "Ambient Temp"):
                             ambient[node].append(registry.decode(sensor, fallback[node], path=inlet))
-                        result = registry.decode(sensor, targets[node], self.legacy, path)
+                        result = registry.decode(sensor, targets[node], path=path)
                         if result:
                             key, series, value = result
                             readings = values.setdefault(key, {})

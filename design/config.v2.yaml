@@ -5,15 +5,14 @@
 # Check your edits before restarting the service.
 #   lenovo-confluent-exporter --check-config -f /etc/confluent/exporter/config.v2.yaml
 
+# Required configuration format. Use the standalone v1 exporter for old files.
 version: 2
 port: 13101                    # HTTP port for /metrics
 
 # Node discovery
-# Set enabled to true to poll only nodes assigned to this collective manager.
-# Leave manager commented to detect the local manager automatically.
-collective:
-  enabled: false
-  # manager: ctr01
+# false monitors all nodes in the configured groups.
+# true uses the local Confluent manager and excludes unassigned nodes.
+collective: false
 
 labels: []                     # Example: [rack, nodetype] from custom.labels.*
 

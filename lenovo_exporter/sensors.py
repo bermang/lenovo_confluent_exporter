@@ -17,19 +17,16 @@ class Sensor:
     dedicated: str = ""
     named: str = ""
     redfish: str = ""
-    legacy: str = ""
 
 
 C = "\u00b0C"
 BUILTINS = (
     Sensor("total_power", "power", "Sys Power", "W", "system_power_watts",
-           "System power reported by Confluent in watts.", dedicated="normalized/total_power",
-           legacy="total_power_watts"),
+           "System power reported by Confluent in watts.", dedicated="normalized/total_power"),
     Sensor("cpu_power", "power", "CPU Power", "W", "cpu_power_watts",
-           "Combined processor power in watts.", named="power/cpu_power", legacy="cpu_energy_watts"),
+           "Combined processor power in watts.", named="power/cpu_power"),
     Sensor("mem_power", "power", "Mem(?:ory)? Power", "W", "memory_power_watts",
-           "Combined memory power in watts.", named="power/mem_power", redfish="power/memory_power",
-           legacy="mem_power_watts"),
+           "Combined memory power in watts.", named="power/mem_power", redfish="power/memory_power"),
     Sensor("fan_power", "power", "Sys Fan (?:Pwr|Power)", "W", "fan_power_watts",
            "Combined system fan power in watts."),
     Sensor("psu_power", "power", r"PSU *(?P<psu>\d+) (?:AC In Pwr|Input Power)", "W",
@@ -38,13 +35,13 @@ BUILTINS = (
            "psu_output_power_watts", "Power delivered by each power supply in watts."),
     Sensor("dc_energy", "energy", "DC Energy", "kWh", "dc_energy_joules",
            "Cumulative DC energy reported by the node in joules.", 3600000,
-           dedicated="energy/dc_energy", legacy="dc_energy_kWh"),
+           dedicated="energy/dc_energy"),
     Sensor("inlet_temp", "temperature", "Ambient Temp", C, "inlet_temperature_celsius",
            "Inlet air temperature in degrees Celsius.",
-           dedicated="normalized/inlet_temp", legacy="inlet_temp"),
+           dedicated="normalized/inlet_temp"),
     Sensor("avg_cpu_temp", "temperature", "Average Processor Temperature", C,
            "cpu_average_temperature_celsius", "Confluent average processor temperature in degrees Celsius.",
-           dedicated="normalized/average_cpu_temp", legacy="avg_cpu_temp"),
+           dedicated="normalized/average_cpu_temp"),
     Sensor("cpu_temp", "temperature", r"CPU *(?P<cpu>\d+) (?:Temp|Die)", C,
            "cpu_temperature_celsius", "Temperature of each processor in degrees Celsius."),
     Sensor("cpu_margin", "temperature", r"CPU *(?P<cpu>\d+) DTS TMargin", C,
@@ -75,7 +72,6 @@ BUILTINS = (
            "pci_bandwidth_utilization_ratio", "Host PCI bandwidth utilization as a fraction.", 0.01),
 )
 SENSORS = frozenset(s.key for s in BUILTINS)
-LEGACY = {s.key: s.legacy for s in BUILTINS if s.legacy}
 CATEGORIES = frozenset(s.category for s in BUILTINS)
 BULK = {"power", "temperature", "fans", "energy"}
 
@@ -101,7 +97,6 @@ class Registry:
         self.definitions = {}
         self.categories = {key: set() for key in CATEGORIES}
         self.help = {"confluent_" + key: value for key, value in METRIC_HELP.items()}
-        self.help["health"] = METRIC_HELP["hardware_health"]
         self.patterns = []
         for spec in BUILTINS:
             self._add(spec)
@@ -113,8 +108,6 @@ class Registry:
         self.definitions.setdefault(spec.key, spec)
         self.categories[spec.category].add(spec.key)
         self.help["confluent_" + spec.metric] = spec.help
-        if spec.legacy:
-            self.help[spec.legacy] = spec.help.replace("joules", "kWh") if spec.key == "dc_energy" else spec.help
         self.patterns.append((spec, re.compile(spec.pattern, re.I)))
 
     def _custom(self, key, fields):
@@ -146,7 +139,7 @@ class Registry:
                 matches.append((spec, tuple(match.groupdict().items())))
         return tuple(matches)
 
-    def decode(self, reading, selected, legacy=False, path=None):
+    def decode(self, reading, selected, path=None):
         value = reading.get("value")
         if type(value) not in (float, int) or not math.isfinite(value):
             return
@@ -155,19 +148,17 @@ class Registry:
             spec = self.definitions[next(iter(selected))]
             if spec.dedicated == path:
                 if spec.unit == unit:
-                    return self._sample(spec, (), value, legacy)
+                    return self._sample(spec, (), value)
                 return
         for spec, labels in self.match(reading.get("name") or "", unit):
             if spec.key in selected and not spec.dedicated:
-                return self._sample(spec, labels, value, legacy)
+                return self._sample(spec, labels, value)
 
     @staticmethod
-    def _sample(spec, labels, value, legacy):
-        metric = spec.legacy if legacy else "confluent_" + spec.metric
-        factor = 1 if legacy else spec.factor
-        return spec.key, (metric, labels), value * factor
+    def _sample(spec, labels, value):
+        return spec.key, ("confluent_" + spec.metric, labels), value * spec.factor
 
-    def plan(self, method, requested, strategy, legacy=False):
+    def plan(self, method, requested, strategy):
         """Select paths for one polling policy. Dedicated measurements stay separate."""
         paths = {}
         raw = [self.definitions[key] for key in sorted(requested)
@@ -182,7 +173,7 @@ class Registry:
                 path = "all/all"
             elif strategy == "targeted" and spec.named:
                 path = spec.named
-                if method == "redfish" and spec.redfish and not legacy:
+                if method == "redfish" and spec.redfish:
                     path = spec.redfish
             else:
                 path = spec.category + "/all"

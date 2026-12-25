@@ -1,4 +1,4 @@
-"""Preview a v1 or v2 configuration offline."""
+"""Preview a v2 configuration offline."""
 import argparse
 from pathlib import Path
 import sys

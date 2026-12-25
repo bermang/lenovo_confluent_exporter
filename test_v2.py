@@ -100,15 +100,12 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await poll(self.e, "sensors")
         self.assertNotIn("confluent_system_power_watts", self.scrape())
 
-    async def test_legacy(self):
-        self.make(version=1,groups=[dict(name="c",sensors=["health","cpu_power"])])
-        await self.e.refresh()
-        self.pool.records["sensors/hardware/power/cpu_power"] = [
-            ("n1", {"sensors":[{"name":"CPU Power","value":42,"units":"W"}]})]
-        await poll(self.e, "sensors")
-        await poll(self.e, "health")
-        self.assertIn('health{node="n1",state="error"} 3.0',self.scrape())
-        self.assertIn('cpu_energy_watts{node="n1"} 42.0',self.scrape())
+    def test_v2_only(self):
+        for version in (1, None, True, "2", 3):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "version: 2"):
+                resolve(dict(version=version, groups=[dict(name="n", sensors=["cpu_power"])]))
+        with self.assertRaisesRegex(ValueError, "Move health"):
+            resolve(dict(version=2, groups=[dict(name="n", sensors=["health"])]))
 
     async def test_timeout_partial_and_reconnect(self):
         clients = []

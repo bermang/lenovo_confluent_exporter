@@ -4,7 +4,9 @@
 
 ## v2 alpha
 
-[Installation, systemd, permissions, logs and v1 compatibility](design/install.md)
+[Installation and systemd](design/install.md) | [Migrate from v1](design/migration.md)
+
+**The v2 package requires `version: 2`.** To keep an old configuration and metric names, use the [standalone v1 exporter](v1/README.md). The [migration guide](design/migration.md) covers health selection, collective mode, dashboard queries and the energy unit change.
 
 The [annotated configuration](design/config.v2.yaml) shows the defaults, all 18 sensor selectors and optional IPMI and Redfish overrides. For a minimal setup, replace `compute` below with an existing Confluent range.
 
@@ -42,7 +44,7 @@ python3 -m venv /opt/lenovo-exporter
 Run the last command as the confluent account. Scrape http://127.0.0.1:13101/metrics
 after the first background refresh. Use --listen with a management interface
 address for a remote scraper. The endpoint serves plain HTTP without authentication.
-An unversioned file retains the legacy wildcard bind unless --listen is explicit.
+The CLI and service both default to /etc/confluent/exporter/config.v2.yaml.
 Do not run both services on the same port. The optional [systemd unit](lenovo-confluent-exporter.service)
 expects a readable configuration at /etc/confluent/exporter/config.v2.yaml.
 [Scrape behavior and benchmarks](design/exposition.md) cover freshness, ownership and snapshot consistency. Collective ownership now refreshes every 60 seconds. Remove `polling.ownership_interval_seconds` from older YAML files.
@@ -72,5 +74,5 @@ For a step-by-step trace, see the [developer walkthrough](design/WALKTHROUGH.md)
 
 Run `python -m unittest` and `python -m unittest discover -s design` from this directory.
 Live testing on Confluent 4.0.4-1 covered six nodes, default health, health opt-out,
-mixed sensor collection and legacy output. Server-side exclusion of unassigned nodes was verified live. Collective reassignment and timeouts
+mixed sensor collection and timeout recovery. Server-side exclusion of unassigned nodes was verified live. Collective reassignment and timeouts
 were simulated. See the [synthetic scheduler comparison through 50,000 nodes](design/benchmarks/README.md). Multi-manager failover and live fleet capacity remain unverified.

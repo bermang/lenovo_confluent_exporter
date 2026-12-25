@@ -1,11 +1,11 @@
-"""Validate configuration and resolve version-specific defaults."""
+"""Validate configuration and resolve v2 defaults."""
 
 import re
 from typing import TypedDict
 
 import yaml
 
-from .sensors import Registry, LEGACY
+from .sensors import Registry
 
 DEFAULT_SENSORS = ("total_power", "inlet_temp", "avg_cpu_temp")
 STRATEGIES = ("auto", "targeted", "category", "full")
@@ -35,7 +35,6 @@ class Config(TypedDict):
     version: int
     port: int
     collective: bool
-    manager: str | None
     labels: list[str]
     polling: dict
     sensors: SensorSettings
@@ -112,24 +111,14 @@ def valid_manager(name):
 
 def resolve(data) -> Config:
     fields(data, "version groups port collective labels polling sensors health profiles custom_sensors".split(), "root")
-    version = data.get("version", 1)
-    check(type(version) is int and version in (1, 2), "Expected version 1 or 2" + location(data, "version"))
-    if version == 1:
-        fields(data, "version groups port collective labels".split(), "legacy config")
+    version = data.get("version")
+    check(type(version) is int and version == 2,
+          "This exporter requires version: 2. For old configurations use the standalone "
+          "exporter in v1/ or follow design/migration.md." + location(data, "version"))
     result = dict(version=version, port=data.get("port", 13101),
                   collective=data.get("collective", False), groups=[])
     check(type(result["port"]) is int and 1 <= result["port"] <= 65535, "Invalid port" + location(data, "port"))
-    result["manager"] = None
-    if version == 2 and isinstance(result["collective"], dict):
-        section = result["collective"]
-        fields(section, ("enabled", "manager"), "collective")
-        result["collective"] = section.get("enabled", True)
-        if "manager" in section:
-            name = section["manager"]
-            check(isinstance(name, str) and valid_manager(name),
-                  "Invalid collective.manager" + location(section, "manager"))
-            result["manager"] = name
-    check(type(result["collective"]) is bool, "collective must be boolean" + location(data, "collective"))
+    check(type(result["collective"]) is bool, "Use collective: true or collective: false. The local manager is detected automatically." + location(data, "collective"))
     result["labels"] = unique(data.get("labels", []), "labels")
     for label in result["labels"]:
         check(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", label)
@@ -201,9 +190,7 @@ def resolve(data) -> Config:
     names = set()
     for index, group in enumerate(groups):
         path = f"groups[{index}]"
-        allowed = {"name", "sensors"}
-        if version == 2:
-            allowed.update(Group.__annotations__, ["profiles", "collect"])
+        allowed = set(Group.__annotations__) | {"profiles", "collect"}
         fields(group, allowed, path)
         name = group.get("name")
         check(isinstance(name, str) and name.strip() == name and name and "/" not in name
@@ -211,9 +198,10 @@ def resolve(data) -> Config:
               f"Invalid or duplicate {path}.name {name!r}" + location(group, "name"))
         names.add(name)
         requested = unique(group.get("sensors", []), f"{path}.sensors" + location(group, "sensors"))
-        legacy_health = version == 1 and "health" in requested
+        check("health" not in requested,
+              f"Move health out of {path}.sensors. Use health: true and sensors: [] for health only.")
         selected = []
-        if version == 2 and not {"sensors", "profiles", "collect"}.intersection(group):
+        if not {"sensors", "profiles", "collect"}.intersection(group):
             selected.extend(DEFAULT_SENSORS)
         for category in unique(group.get("collect", []), f"{path}.collect"):
             check(category in registry.categories, f"Unknown category {category!r} in {path}"
@@ -222,10 +210,10 @@ def resolve(data) -> Config:
         for profile in unique(group.get("profiles", []), f"{path}.profiles"):
             check(profile in profiles, f"Unknown profile {profile!r} in {path}" + location(group, "profiles"))
             selected.extend(profiles[profile])
-        selected.extend(k for k in requested if not (legacy_health and k == "health"))
-        invalid = set(selected) - (LEGACY.keys() if version == 1 else selectors)
+        selected.extend(requested)
+        invalid = set(selected) - selectors
         check(not invalid, f"Unknown sensors for {name}: {sorted(invalid)}" + location(group, "sensors"))
-        enabled = group.get("health", True) if version == 2 else legacy_health
+        enabled = group.get("health", True)
         check(type(enabled) is bool, f"Invalid health flag for {name}" + location(group, "health"))
         strategy = group.get("strategy", result["sensors"]["strategy"])
         check(strategy in STRATEGIES, f"Invalid strategy for {name}" + location(group, "strategy"))

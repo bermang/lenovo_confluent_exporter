@@ -45,9 +45,6 @@ class PrometheusCollector:
             target = dict(labels, collector=kind)
             emit("confluent_collection_failed", target, int(not ok))
             emit("confluent_collection_timeout", target, int("timeout" in failures.values()))
-            if self.cfg["version"] == 1 and kind == "health" and not ok:
-                # Legacy dashboards use this explicit read-error sentinel.
-                emit("health", dict(labels, state="error"), 3)
             for reason in sorted(set(failures.values())):
                 emit("confluent_collection_failure_reason", dict(target, reason=reason), 1)
             if last is not None:

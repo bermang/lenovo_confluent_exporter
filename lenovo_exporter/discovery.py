@@ -81,7 +81,7 @@ class Discovery:
     async def refresh(self, ownership_only=False):
         async with self.lock:
             if self.cfg["collective"]:
-                manager = self.cfg.get("manager") or transport.local_manager()
+                manager = transport.local_manager()
                 if manager != self.manager:
                     logging.info("Collecting nodes assigned to collective manager %s", manager)
                     self.cache.clear()

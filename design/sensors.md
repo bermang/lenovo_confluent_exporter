@@ -43,7 +43,7 @@ groups:
     collect: [power, temperature, fans, energy, airflow, voltage, utilization]
 ```
 
-Set `health: false` within a group to skip its health checks. A global `health.enabled: false` disables all health checks. Legacy v1 lists keep their explicit selections.
+Set `health: false` within a group to skip its health checks. A global `health.enabled: false` disables all health checks. Use the [migration guide](migration.md) for old sensor lists.
 
 ## Built-in sensor catalog
 

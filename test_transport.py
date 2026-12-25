@@ -35,9 +35,10 @@ def config(collective=True):
 
 
 class OwnershipTests(unittest.IsolatedAsyncioTestCase):
-    async def test_refresh_and_reassignment(self):
+    @patch("lenovo_exporter.transport.local_manager", return_value="ctr01")
+    async def test_refresh_and_reassignment(self, identity):
         pool = Groups()
-        e = Exporter(config({"manager":"ctr01"}), pool)
+        e = Exporter(config(), pool)
         await e.refresh()
         self.assertEqual(e.snapshot.nodes["n1"]["labels"], ("R1",))
         self.assertNotIn("custom.labels.extra", e.discovery.cache["a"][1]["n1"])
@@ -63,14 +64,15 @@ class OwnershipTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(e.snapshot.discovery_ok)
         self.assertIn("n3", e.snapshot.nodes)
 
-    async def test_unassigned_and_other_manager(self):
+    @patch("lenovo_exporter.transport.local_manager", return_value="ctr01")
+    async def test_unassigned_and_other_manager(self, identity):
         pool = Groups()
         async def read(target, path, accept):
             accept("n1", {"other": {}})
             accept("n2", {"collective.manager":{"value":"ctr02"}})
             return True
         pool.request = read
-        e = Exporter(config({"manager":"ctr01"}), pool)
+        e = Exporter(config(), pool)
         with self.assertLogs(level="WARNING"):
             await e.refresh()
         self.assertEqual(e.snapshot.nodes, {})
@@ -97,8 +99,11 @@ class OwnershipTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(PermissionError):
                 local_manager()
         for name in ("", "a,b", "a@b", "name/other"):
-            with self.assertRaises(ValueError):
-                config({"manager":name})
+            with patch("pathlib.Path.read_text", return_value=name), self.assertRaises(ValueError):
+                local_manager()
+        for value in ({"manager": "ctr01"}, {"enabled": True}, "true", 1):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "collective: true"):
+                config(value)
 
 
 class PoolTests(unittest.IsolatedAsyncioTestCase):
