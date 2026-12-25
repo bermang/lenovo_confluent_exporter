@@ -28,6 +28,8 @@ groups:
 
 Use `collective: true` only for an assigned collective. Unassigned nodes are excluded there. See the [sensor guide](sensors.md) to customize the defaults.
 
+**Before starting**, restrict TCP port 13101 to trusted scrapers. The default listener accepts connections on all IPv4 interfaces without authentication or TLS. For local access only, set `listen: "127.0.0.1"`.
+
 ## Validate and start
 
 ```sh
@@ -46,7 +48,7 @@ The YAML check resolves defaults offline. Startup only confirms the process star
 ## Operation
 
 - The unit starts after confluent.service when both are scheduled. It does not start or restart Confluent. It runs as confluent with no added capabilities, a read-only filesystem view except temporary areas and restricted access to home directories. The account still has Confluent privileges. No BMC credentials are needed in the YAML.
-- The YAML listen address defaults to 127.0.0.1. Set listen to a local management IP for remote access. An explicit --listen overrides YAML. Older units with --listen must be updated and systemd reloaded before YAML can control the address. The port defaults to 13101. An OpenTelemetry Collector or Prometheus on the same host can scrape it. Remote scraping requires a deliberate network configuration. The built-in endpoint uses plain HTTP without authentication.
+- The YAML listen address defaults to 0.0.0.0 (all IPv4 interfaces). Set listen to a local management IP to bind only to that address. An explicit --listen overrides YAML. Older units with --listen must be updated and systemd reloaded before YAML can control the address. The port defaults to 13101. An OpenTelemetry Collector or Prometheus on the same host can scrape it. Remote scrapers should target the manager's reachable hostname or IP. The built-in endpoint uses plain HTTP without authentication.
 - Logs go to the journal. Follow with `journalctl -fu lenovo-confluent-exporter`. Expect the version, address, configuration path and a discovery count. Check warnings for failed requests and sensor transitions. Health warnings and collection failures are separate metrics.
 - After editing YAML, validate as the service user and run `systemctl restart lenovo-confluent-exporter`. After changing the installed unit, first run `systemctl daemon-reload`. Systemd sends SIGTERM on stop. The exporter cancels polling, closes pooled clients and shuts down HTTP. Unexpected exits restart after 10 seconds. CLI validation errors exit with status 2 and require correction.
 - For a same-version rebuild from a checkout, stop the service and run `/opt/lenovo-exporter/bin/python -m pip install --force-reinstall --no-deps .`. This preserves installed runtime dependencies. Use `pip check` and the validation steps again. A normal installation with dependency resolution is preferable for releases with changed requirements.

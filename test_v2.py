@@ -28,8 +28,8 @@ async def poll(exporter, kind, due=None):
 class ListenTests(unittest.TestCase):
     def test_listen(self):
         base = dict(version=2, groups=[dict(name="compute")])
-        self.assertEqual(resolve(base)["listen"], "127.0.0.1")
-        for addr in ("192.0.2.10", "::1", "0.0.0.0"):
+        self.assertEqual(resolve(base)["listen"], "0.0.0.0")
+        for addr in ("127.0.0.1", "192.0.2.10", "::1", "0.0.0.0"):
             self.assertEqual(resolve(dict(base, listen=addr))["listen"], addr)
         for addr in (None, True, 0, "", "127.0.0.1:80", "300.0.0.1"):
             with self.assertRaisesRegex(ValueError, "listen"):

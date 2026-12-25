@@ -117,7 +117,7 @@ def resolve(data) -> Config:
     check(type(version) is int and version == 2,
           "This exporter requires version: 2. For old configurations use the standalone "
           "exporter in v1/ or follow docs/migration.md." + location(data, "version"))
-    listen = data.get("listen", "127.0.0.1")
+    listen = data.get("listen", "0.0.0.0")
     try:
         if not isinstance(listen, str):
             raise ValueError

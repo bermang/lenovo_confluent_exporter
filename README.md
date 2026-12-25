@@ -47,6 +47,8 @@ groups:
   - name: compute
 ```
 
+**Before starting**, restrict TCP port 13101 to trusted scrapers. The default listener accepts connections on all IPv4 interfaces without authentication or TLS. For local access only, set `listen: "127.0.0.1"`.
+
 ## Start and verify
 
 From the repository root, validate the YAML as the service account, then install and start the service.
@@ -74,7 +76,7 @@ This example keeps the defaults for `compute` and adds CPU power and fan speeds 
 
 ```yaml
 version: 2
-listen: "127.0.0.1"
+listen: "0.0.0.0"
 port: 13101
 collective: false
 
@@ -136,7 +138,7 @@ The exporter combines profiles, explicit sensors and categories, removing duplic
 
 The exporter must run on the Confluent manager because it connects through the local API socket. Prometheus or the OpenTelemetry Collector can run elsewhere. The `listen` setting controls only the HTTP endpoint for scrapers.
 
-The default `127.0.0.1` allows local scrapes only. For a remote scraper, set `listen` to the manager's management IP and update the scrape target to match. For example, if the manager owns `192.0.2.10`, use these top-level settings.
+The default `0.0.0.0` accepts scrapes on all IPv4 interfaces. Point remote scrapers at the manager's reachable hostname or IP address, for example `192.0.2.10:13101`. To bind only to that management address, use these top-level settings.
 
 ```yaml
 listen: "192.0.2.10"

@@ -16,11 +16,13 @@ version: 2
 # Run the exporter on the Confluent manager. This address controls which
 # local interface accepts scrapes. Confluent uses the local API socket.
 #
-# "127.0.0.1"    Local scrapers only (default)
+# "0.0.0.0"      All IPv4 interfaces (default, allows remote scraping)
 # "192.0.2.10"   Management interface (replace with the manager's IP)
-# "0.0.0.0"      All IPv4 interfaces
-# Restrict access to trusted scrapers. HTTP has no authentication or TLS.
-listen: "127.0.0.1"
+# "127.0.0.1"    Local scrapers only
+#
+# HTTP has no authentication or TLS. Use the firewall to restrict access
+# to trusted scrapers. The listen address does not filter client IPs.
+listen: "0.0.0.0"
 port: 13101                    # HTTP port for /metrics
 
 # Confluent collective

@@ -42,7 +42,7 @@ groups:
 1. Preserve your group names, port and optional labels. Remove `health` from each sensor list. Health runs by default. Set `health: false` for groups that did not request it.
 2. Use `sensors: []` for health alone. Omitting all selection keys enables total power, inlet temperature and average CPU temperature. See the [catalog](sensors.md).
 3. Set `collective: true` only on collective members. The exporter reads the local identity from `/etc/confluent/cfg/myname` and falls back to the short hostname only when that file is absent. Other managers' nodes and unassigned nodes are excluded. For older v2 previews replace the entire collective mapping with a boolean. Remove any manager override.
-4. Update dashboards and alert rules using the table below. Confirm the scrape target. V2 listens on loopback by default. A remote scraper needs an explicitly configured listener or a local forwarding agent.
+4. Update dashboards and alert rules using the table below. Confirm the scrape target. V2 now listens on all IPv4 interfaces by default, including when an older configuration omits `listen`. Set `listen: "127.0.0.1"` before upgrading to keep local-only access. Restrict remote access to trusted scrapers.
 
 ## Update metric names
 
