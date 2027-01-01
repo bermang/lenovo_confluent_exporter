@@ -281,6 +281,21 @@ In Grafana, use **Dashboards → New → Import** and upload either JSON file. S
 - [Hardware overview](grafana/lenovo-confluent.json) works with the default sensors and hardware health. Collection freshness shows the 120 s and 180 s thresholds for the default polling and scraping intervals.
 - [Detailed hardware](grafana/lenovo-confluent-detailed.json) shows component power, airflow, temperatures, the ten hottest DIMMs, utilization and sensor coverage. Expand the DC energy row on systems that report it.
 
+These screenshots show 30 minutes of live readings from six nodes. Both dashboards open with a six-hour time range.
+
+### Hardware overview
+
+![Six nodes with one hardware warning, a recovered timeout and collection freshness thresholds](grafana/screenshots/overview.png)
+
+<details>
+<summary>Show the detailed hardware dashboard</summary>
+
+![Power, temperatures, airflow, hottest DIMMs, sensor coverage and utilization by node](grafana/screenshots/detailed.png)
+
+</details>
+
+### Detailed hardware configuration
+
 For the detailed dashboard, use this sensor list in a group. Replace `compute` with your own range.
 
 ```yaml
