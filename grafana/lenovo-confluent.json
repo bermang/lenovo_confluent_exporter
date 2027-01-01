@@ -856,7 +856,7 @@
       "id": 12,
       "title": "Collection freshness",
       "type": "timeseries",
-      "description": "Seconds since the last successful poll for each node and collector. Green below 150 s, yellow from 150 s, red from 240 s. Tuned for 60 s polling and scraping. Missing data is not a successful poll.",
+      "description": "Seconds since the last successful poll for each node and collector. Green below 120 s, yellow from 120 s, red from 180 s. Tuned for 60 s polling and scraping. Missing data is not a successful poll.",
       "gridPos": {
         "x": 0,
         "y": 36,
@@ -906,11 +906,11 @@
               },
               {
                 "color": "yellow",
-                "value": 150
+                "value": 120
               },
               {
                 "color": "red",
-                "value": 240
+                "value": 180
               }
             ]
           }
