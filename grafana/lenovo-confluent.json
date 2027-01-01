@@ -736,9 +736,9 @@
     },
     {
       "id": 13,
-      "title": "Failed polls (includes timeouts) \u00b7 rolling 15 min",
+      "title": "Failed collections (last 15m)",
       "type": "timeseries",
-      "description": "Estimated increase over 15 minutes. Requires at least two samples.",
+      "description": "Failed polls, including timeouts. Estimated per node and collector over the last 15 minutes, rounded to a whole count. Requires at least two scrapes.",
       "gridPos": {
         "x": 0,
         "y": 28,
@@ -756,7 +756,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "increase(confluent_collection_failures_total{job=\"$job\",instance=\"$instance\",node=~\"${node:regex}\"}[15m])",
+          "expr": "round(increase(confluent_collection_failures_total{job=\"$job\",instance=\"$instance\",node=~\"${node:regex}\"}[15m]))",
           "legendFormat": "{{node}} \u00b7 {{collector}}",
           "instant": false,
           "range": true
@@ -764,7 +764,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "none",
           "color": {
             "mode": "palette-classic"
           },
@@ -774,7 +774,8 @@
             "fillOpacity": 6,
             "showPoints": "auto",
             "spanNulls": false
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
@@ -795,9 +796,9 @@
     },
     {
       "id": 14,
-      "title": "Polls with timeouts \u00b7 rolling 15 min",
+      "title": "Collection timeouts (last 15m)",
       "type": "timeseries",
-      "description": "Estimated increase over 15 minutes. Requires at least two samples.",
+      "description": "Polls with at least one timeout. Estimated per node and collector over the last 15 minutes, rounded to a whole count. Requires at least two scrapes.",
       "gridPos": {
         "x": 12,
         "y": 28,
@@ -815,7 +816,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "increase(confluent_collection_timeouts_total{job=\"$job\",instance=\"$instance\",node=~\"${node:regex}\"}[15m])",
+          "expr": "round(increase(confluent_collection_timeouts_total{job=\"$job\",instance=\"$instance\",node=~\"${node:regex}\"}[15m]))",
           "legendFormat": "{{node}} \u00b7 {{collector}}",
           "instant": false,
           "range": true
@@ -823,7 +824,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "none",
           "color": {
             "mode": "palette-classic"
           },
@@ -833,7 +834,8 @@
             "fillOpacity": 6,
             "showPoints": "auto",
             "spanNulls": false
-          }
+          },
+          "decimals": 0
         },
         "overrides": []
       },
