@@ -274,6 +274,34 @@ groups:
           severity: warning
 ```
 
+## Grafana dashboards
+
+In Grafana, use **Dashboards → New → Import** and upload either JSON file. Select the Prometheus data source, job, exporter instance and nodes.
+
+- [Hardware overview](grafana/lenovo-confluent.json) works with the default sensors and hardware health. Collection freshness shows the 120 s and 180 s thresholds for the default polling and scraping intervals.
+- [Detailed hardware](grafana/lenovo-confluent-detailed.json) shows component power, airflow, temperatures, the ten hottest DIMMs, utilization and sensor coverage. Expand the DC energy row on systems that report it.
+
+For the detailed dashboard, use this sensor list in a group. Replace `compute` with your own range.
+
+```yaml
+groups:
+  - name: compute
+    sensors:
+      - total_power
+      - inlet_temp
+      - avg_cpu_temp
+      - cpu_power
+      - mem_power
+      - fan_power
+      - dc_energy
+      - exhaust_temp
+      - dimm_temp
+      - airflow
+      - utilization
+```
+
+Only reported readings contribute to totals. Use the coverage panel to see how many selected nodes supply each measurement. A missing reading is different from zero.
+
 ## OpenTelemetry
 
 Use a Collector distribution with the Prometheus receiver. The receiver scrapes the same endpoint and passes readings into the metrics pipeline. No exporter configuration change is needed.

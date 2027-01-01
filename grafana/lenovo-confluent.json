@@ -897,7 +897,8 @@
             "axisSoftMin": 0,
             "thresholdsStyle": {
               "mode": "dashed+area"
-            }
+            },
+            "axisSoftMax": 210
           },
           "thresholds": {
             "mode": "absolute",
