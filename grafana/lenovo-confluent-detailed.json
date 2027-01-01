@@ -845,7 +845,7 @@
       "id": 16,
       "type": "timeseries",
       "title": "Airflow",
-      "description": "",
+      "description": "Airflow in cubic feet per minute (CFM), converted from cubic meters per second.",
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -863,7 +863,7 @@
             "type": "prometheus",
             "uid": "$datasource"
           },
-          "expr": "confluent_airflow_cubic_meters_per_second{job=\"$job\",instance=\"$instance\",node=~\"${node:regex}\"} * 1000",
+          "expr": "confluent_airflow_cubic_meters_per_second{job=\"$job\",instance=\"$instance\",node=~\"${node:regex}\"} * 2118.880003",
           "legendFormat": "{{node}}",
           "instant": false,
           "range": true
@@ -871,7 +871,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "suffix:L/s",
+          "unit": "suffix:CFM",
           "color": {
             "mode": "palette-classic"
           },
@@ -883,7 +883,8 @@
             "showPoints": "auto",
             "spanNulls": false,
             "axisSoftMin": 0
-          }
+          },
+          "decimals": 1
         },
         "overrides": []
       },
