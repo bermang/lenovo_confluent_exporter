@@ -165,11 +165,29 @@ polling:
   #     max_concurrent_requests: 1
 
 # Reusable sensor profiles
-# Uncomment both lines below and the profiles line in the compute group.
-# Profiles add to explicit sensors and categories. Duplicates are removed.
-# With profiles alone, only the sensors in those profiles are selected.
+# To add electrical readings to the current group, uncomment the profiles
+# definition below and the profiles: [electrical] line in the group above.
+# Existing sensors are kept and duplicates are removed.
+#
+# To share a profile across groups, replace the existing groups block with
+# the example groups below. Use your own Confluent groups or node ranges.
+# Both groups get the electrical readings. Only gpu adds fan speed.
+# Health stays enabled. Profiles alone replace the default sensor list.
+#
 # profiles:
-#   electrical: [total_power, cpu_power, mem_power, psu_power]
+#   electrical:
+#     - total_power
+#     - cpu_power
+#     - mem_power
+#     - psu_power
+#
+# groups:
+#   - name: compute
+#     profiles: [electrical]
+#
+#   - name: gpu
+#     profiles: [electrical]
+#     sensors: [fan_speed]
 
 # Optional custom sensor
 # Match the name and unit reported by Confluent. Select water_inlet_temp

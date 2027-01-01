@@ -130,29 +130,7 @@ A failed read removes the affected measurement immediately. If polling stalls wi
 
 ### Reusable sensor profiles
 
-Define a named sensor list under the top-level `profiles` key. Reference it under each group that should use it. Replace `compute` and `gpu` with your Confluent groups or node ranges.
-
-```yaml
-version: 2
-
-profiles:
-  basic:
-    - total_power
-    - inlet_temp
-    - avg_cpu_temp
-
-groups:
-  - name: compute
-    profiles: [basic]
-
-  - name: gpu
-    profiles: [basic]
-    sensors: [fan_speed]
-```
-
-Both groups collect the three readings in `basic`. Only `gpu` adds fan speed. To add a sensor to both groups, add it to `basic`. Health runs independently and stays enabled by default.
-
-You can also combine several profiles and override the polling interval per group.
+Define each list once under `profiles`, then reference it by name in each group. Replace the example groups with your local ranges.
 
 ```yaml
 version: 2
@@ -178,7 +156,7 @@ groups:
     sensors: []
 ```
 
-Here `compute` polls every 60 seconds and `smms` collects health only. The exporter combines profiles, sensors and categories without duplicates. The default three readings apply only when all three selection keys are omitted.
+Here `compute` polls every 60 seconds and `smms` collects health only. To add a reading to one group, put a `sensors` list alongside its `profiles`. The exporter combines profiles, sensors and categories without duplicates. The default three readings apply only when all three selection keys are omitted.
 
 ### Listening address
 
